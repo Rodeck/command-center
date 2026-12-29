@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0b0a">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Command Center</title>
+<style>
+  /* Night instrument panel on an OLED desk phone. Grey chrome; color only marks state,
+     and only "Needs you" gets the warm accent. Spacing on a 4px grid. */
+  :root {
+    /* Warm near-black like a dial face at night; states in instrument-light tones. */
+    --bg: #0c0b0a; --card: #171513; --hair: rgba(239, 233, 222, 0.08);
+    --text: #efe9de; --text-2: #aaa398; --muted: #8a847a;
+    --working: #6cc4d8; --done: #9fc29a; --needs: #ff7a45; --idle: #6b6660;
+    --mono: ui-monospace, "Roboto Mono", "SFMono-Regular", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  body { display: flex; flex-direction: column; padding: 24px; }
+
+  header { display: flex; align-items: center; gap: 24px; padding-bottom: 16px; }
+  header h1 { margin: 0; font-size: 16px; font-weight: 500; }
+  .counts { display: flex; gap: 16px; font-size: 14px; color: var(--text-2); }
+  .counts > span { display: inline-flex; align-items: center; gap: 8px; }
+  .counts b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; margin-right: 4px; }
+  .dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--idle); }
+  .spacer { flex: 1; }
+  .conn { font-size: 12px; font-family: var(--mono); color: var(--muted); }
+  .conn.bad { color: var(--needs); }
+  .clock { font-size: 20px; font-variant-numeric: tabular-nums; font-weight: 500; }
+
+  main { flex: 1; min-height: 0; display: grid; gap: 12px; align-content: start;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); overflow-y: auto; }
+
+  .card { background: var(--card); border: 1px solid var(--hair); border-radius: 12px;
+    padding: 16px 20px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .card.needsYou { border-color: rgba(255, 122, 69, 0.5); animation: pulse 2s ease-in-out infinite; }
+  .card.idle { opacity: 0.5; }
+  @keyframes pulse { 50% { background: #2a1710; } }
+
+  .row { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+  .title { flex: 1; min-width: 0; font-size: 17px; font-weight: 500; line-height: 24px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ago { font-size: 13px; font-family: var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .status { align-items: center; font-size: 14px; line-height: 20px; color: var(--text-2); }
+  .state { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .working .dot { background: var(--working); }
+  .done .dot { background: var(--done); }
+  .needsYou .dot { background: var(--needs); }
+  .needsYou .state { color: var(--needs); font-weight: 500; }
+  .detail { color: var(--muted); white-space: nowrap; }
+  .where { flex: 1; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .where .branch { color: var(--text-2); }
+
+  /* EnchNotes tasks: row 1 due today (and late), row 2 the rest of the month. A row that does not fit
+     scrolls like a news ticker (its labels twice, so the loop has no gap). */
+  #tasks { display: flex; flex-direction: column; gap: 8px; padding-top: 16px; min-width: 0; }
+  #tasks:empty { display: none; }
+  .trow { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .trow .head { flex: none; width: 96px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .trow .head b { color: var(--text-2); font-weight: 500; margin-right: 4px; }
+  .trow .lane { flex: 1; min-width: 0; overflow: hidden; }
+  .trow .lane.run { -webkit-mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+                            mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent); }
+  .trow .track { display: inline-flex; gap: 8px; white-space: nowrap; }
+  .trow .lane.run .track { animation: ticker linear infinite; will-change: transform; }
+  @keyframes ticker { to { transform: translateX(var(--shift)); } }
+  .task, .pill { flex: none; display: inline-flex; align-items: baseline; gap: 8px; padding: 4px 10px;
+    border: 1px solid var(--hair); border-radius: 6px; background: var(--card); font-size: 13px; line-height: 18px; white-space: nowrap; }
+  .task .d { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .task.late { border-color: rgba(255, 122, 69, 0.5); }
+  .task.late .d { color: var(--needs); }
+  .trow .none { font-size: 13px; color: var(--muted); }
+  #tasks .note { font-size: 13px; color: var(--muted); }
+
+  footer { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 16px; color: var(--muted); }
+  footer:empty { display: none; }
+  footer b { color: var(--text); font-weight: 500; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  footer .stale b { color: var(--muted); }
+
+  .empty { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 16px; padding-top: 18vh; }
+
+  /* Black screen while nobody uses the PC. Black pixels give no light on OLED phones. */
+  #sleep { position: fixed; inset: 0; background: #000; display: none; z-index: 10; }
+  #sleep.show { display: block; }
+
+  #setup { position: fixed; inset: 0; background: var(--bg); display: none; align-items: center; justify-content: center; }
+  #setup.show { display: flex; }
+  #setup form { display: flex; flex-direction: column; gap: 12px; width: min(520px, 90vw); }
+  #setup p { margin: 0; color: var(--text-2); font-size: 15px; line-height: 22px; }
+  #setup input, #setup button { font-size: 16px; padding: 12px 16px; border-radius: 8px; border: 1px solid var(--hair);
+    background: var(--card); color: var(--text); }
+  #setup input { font-family: var(--mono); }
+  #setup button { background: var(--text); color: var(--bg); border: 0; font-weight: 500; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Claude sessions</h1>
+  <div class="counts" id="counts"></div>
+  <div class="spacer"></div>
+  <div class="conn" id="conn">connecting…</div>
+  <div class="clock" id="clock"></div>
+</header>
+<main id="grid"></main>
+<section id="tasks"></section>
+<footer id="stats"></footer>
+
+<div id="sleep"></div>
+
+<div id="setup">
+  <form id="setupForm">
+    <p>Paste the token from <b>remoteControl.token</b> in the PC's
+      <b>%APPDATA%\CommandCenter\settings.json</b>. It is saved on this phone.</p>
+    <input id="tokenInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="token">
+    <button type="submit">Save</button>
+  </form>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var PAGE_VERSION = '__PAGE_VERSION__';
+  var POLL_MS = 2000, FAILS_BEFORE_SEARCH = 3, PROBE_TIMEOUT_MS = 1500, SCAN_BATCH = 40, DEFAULT_PORT = 47124;
+  var LABELS = { needsYou: 'Needs you', working: 'Working', done: 'Done', idle: 'Idle' };
+  var ORDER = ['needsYou', 'working', 'done', 'idle'];
+  var UNREACHABLE_SLEEP_MS = 60000, TAP_WAKE_MS = 60000;
+
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem('cc.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem('cc.' + k, JSON.stringify(v)); } catch (e) {} }
+  };
+
+  // Token: "#token=..." in the URL (saved, then removed from the address bar), else the saved one.
+  var m = /(?:^#|&)token=([^&]+)/.exec(location.hash);
+  if (m) { store.set('token', decodeURIComponent(m[1])); history.replaceState(null, '', location.pathname); }
+  var token = store.get('token', '');
+
+  // Where the PC was last seen. The page's own origin first, when it was loaded from the PC.
+  var bases = store.get('bases', []);
+  if (/^https?:$/.test(location.protocol) && location.host) addBase(location.origin);
+  var base = bases[0] || null;
+  var machine = store.get('machine', null);
+  var fails = 0, searching = false, clockOffset = 0, last = null;
+  var lastOkAt = Date.now(), wokeUntil = 0, asleep = false;
+
+  function addBase(b) {
+    bases = [b].concat(bases.filter(function (x) { return x !== b; })).slice(0, 5);
+    store.set('bases', bases);
+  }
+
+  function fetchWithTimeout(url, opts, ms) {
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, ms);
+    opts = opts || {};
+    if (ctrl) opts.signal = ctrl.signal;
+    return fetch(url, opts).then(function (r) { clearTimeout(timer); return r; },
+                                 function (e) { clearTimeout(timer); throw e; });
+  }
+
+  // ---- data ----
+  function poll() {
+    if (!token) { showSetup(true); return schedule(); }
+    if (!base) { search(); return schedule(); }
+    fetchWithTimeout(base + '/api/claude', { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' }, 4000)
+      .then(function (r) {
+        if (r.status === 401) { token = ''; store.set('token', ''); showSetup(true); throw 'auth'; }
+        if (!r.ok) throw 'http ' + r.status;
+        return r.json();
+      })
+      .then(function (data) {
+        fails = 0;
+        // The PC app was updated: load the new page (only from the same address, so saved data stays).
+        if (data.page && data.page !== PAGE_VERSION && base === location.origin) { location.reload(); return; }
+        clockOffset = Date.parse(data.now) - Date.now();
+        if (data.machine && data.machine !== machine) { machine = data.machine; store.set('machine', machine); }
+        last = data;
+        lastOkAt = Date.now();
+        setConn(true);
+        render();
+        updateSleep();
+      })
+      .catch(function (e) {
+        if (e === 'auth') return;
+        fails++;
+        setConn(false);
+        updateSleep();
+        if (fails >= FAILS_BEFORE_SEARCH) search();
+      })
+      .then(schedule);
+  }
+  var pollTimer = null;
+  function schedule() { clearTimeout(pollTimer); pollTimer = setTimeout(poll, POLL_MS); }
+
+  // ---- finding the PC after its IP changed ----
+  function probe(b) {
+    return fetchWithTimeout(b + '/hello', { cache: 'no-store' }, PROBE_TIMEOUT_MS)
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (h) {
+        if (!h || h.app !== 'command-center') return null;
+        if (machine && h.machine !== machine) return null; // another PC running Command Center
+        return b;
+      })
+      .catch(function () { return null; });
+  }
+
+  function firstOf(list) {
+    // Probes all in parallel, resolves with the first that answers (or null).
+    return new Promise(function (resolve) {
+      var left = list.length, done = false;
+      if (!left) return resolve(null);
+      list.forEach(function (b) {
+        probe(b).then(function (ok) {
+          left--;
+          if (ok && !done) { done = true; resolve(ok); }
+          else if (!left && !done) resolve(null);
+        });
+      });
+    });
+  }
+
+  function search() {
+    if (searching) return;
+    searching = true;
+    setConn(false, 'searching for the PC…');
+
+    var port = DEFAULT_PORT;
+    if (base) { var pm = /:(\d+)$/.exec(base); if (pm) port = +pm[1]; }
+    var named = [];
+    if (machine) ['', '.local', '.lan', '.home'].forEach(function (s) { named.push('http://' + machine.toLowerCase() + s + ':' + port); });
+    var quick = bases.concat(named);
+
+    // Then every address in the /24 networks where the PC was seen before.
+    var nets = {};
+    bases.forEach(function (b) { var n = /^http:\/\/(\d+\.\d+\.\d+)\.\d+(?::\d+)?$/.exec(b); if (n) nets[n[1]] = true; });
+    var scan = [];
+    Object.keys(nets).forEach(function (net) {
+      for (var i = 1; i < 255; i++) {
+        var b = 'http://' + net + '.' + i + ':' + port;
+        if (quick.indexOf(b) < 0) scan.push(b);
+      }
+    });
+
+    firstOf(quick).then(function (found) {
+      if (found) return found;
+      var i = 0;
+      function nextBatch() {
+        if (i >= scan.length) return null;
+        var batch = scan.slice(i, i + SCAN_BATCH);
+        i += SCAN_BATCH;
+        return firstOf(batch).then(function (f) { return f || nextBatch(); });
+      }
+      return nextBatch();
+    }).then(function (found) {
+      searching = false;
+      if (found) { base = found; addBase(found); fails = 0; setConn(true); poll(); }
+      else setConn(false, 'PC not found, trying again');
+    });
+  }
+
+  // ---- view ----
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+
+  function ago(iso) {
+    var s = Math.max(0, Math.round((Date.now() + clockOffset - Date.parse(iso)) / 1000));
+    if (s < 60) return s + 's';
+    var mins = Math.floor(s / 60);
+    if (mins < 60) return mins + 'm';
+    var h = Math.floor(mins / 60);
+    return h + 'h ' + (mins % 60) + 'm';
+  }
+
+  // Values from servers (settings phoneDashboard.stats), e.g. players online on the game's dev server.
+  function renderStats() {
+    var footer = document.getElementById('stats');
+    footer.textContent = '';
+    (last && last.stats || []).forEach(function (st) {
+      var item = el('span', 'pill' + (st.stale ? ' stale' : ''), st.label);
+      item.appendChild(el('b', null, st.value === null || st.value === undefined || st.stale ? '–' : String(st.value)));
+      footer.appendChild(item);
+    });
+  }
+
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function shortDate(ymd) { var p = ymd.split('-'); return (+p[2]) + ' ' + MONTHS[+p[1] - 1]; }
+
+  // Open EnchNotes todo items as small labels: due today (and late) in row 1, the rest of the month in row 2.
+  // Built again only when the data changes, so the tickers do not restart on every poll.
+  var TICKER_PX_PER_S = 40, TICKER_GAP_PX = 8, tasksKey = null;
+  function renderTasks() {
+    var t = last && last.tasks;
+    var key = JSON.stringify(t || null);
+    if (key === tasksKey) return;
+    tasksKey = key;
+
+    var box = document.getElementById('tasks');
+    box.textContent = '';
+    if (!t) return;
+    if (t.status === 'signIn' || t.status === 'loading') {
+      box.appendChild(el('span', 'note', t.status === 'signIn'
+        ? 'EnchNotes: use "Connect EnchNotes" in the PC tray menu' : 'Tasks: loading…'));
+      return;
+    }
+    var now = t.items.filter(function (i) { return i.late || i.today; });
+    var later = t.items.filter(function (i) { return !i.late && !i.today; });
+    taskRow(box, 'Today', now, 'nothing due');
+    taskRow(box, 'By ' + shortDate(t.until), later, 'nothing else');
+    if (t.status === 'error') box.appendChild(el('span', 'note', 'EnchNotes not reachable, list may be old'));
+  }
+
+  function taskRow(box, title, items, emptyText) {
+    var row = el('div', 'trow'), head = el('span', 'head');
+    head.appendChild(el('b', null, items.length));
+    head.appendChild(document.createTextNode(title));
+    row.appendChild(head);
+    box.appendChild(row);
+    if (!items.length) { row.appendChild(el('span', 'none', emptyText)); return; }
+
+    var lane = el('div', 'lane'), track = el('div', 'track');
+    function addChips() {
+      items.forEach(function (i) {
+        var chip = el('span', 'task' + (i.late ? ' late' : ''));
+        chip.appendChild(el('span', null, i.title));
+        if (!i.today) chip.appendChild(el('span', 'd', i.late ? 'late · ' + shortDate(i.due) : shortDate(i.due)));
+        track.appendChild(chip);
+      });
+    }
+    addChips();
+    lane.appendChild(track);
+    row.appendChild(lane);
+
+    // Fits: stays still. Too long: add a second copy and move left by one copy's width, forever.
+    if (track.scrollWidth > lane.clientWidth) {
+      var width = track.scrollWidth + TICKER_GAP_PX;
+      addChips();
+      track.style.setProperty('--shift', -width + 'px');
+      track.style.animationDuration = (width / TICKER_PX_PER_S) + 's';
+      lane.className = 'lane run';
+    }
+  }
+
+  function render() {
+    renderStats();
+    renderTasks();
+    var grid = document.getElementById('grid'), counts = document.getElementById('counts');
+    grid.textContent = ''; counts.textContent = '';
+    if (!last) return;
+    if (!last.enabled) { grid.appendChild(el('div', 'empty', 'Claude status is off in the PC settings.')); return; }
+
+    var sessions = last.sessions.slice().sort(function (a, b) { return ORDER.indexOf(a.state) - ORDER.indexOf(b.state); });
+    ORDER.forEach(function (st) {
+      var n = sessions.filter(function (s) { return s.state === st; }).length;
+      if (!n) return;
+      var c = el('span');
+      var dot = el('span', 'dot'); dot.style.background = 'var(--' + (st === 'needsYou' ? 'needs' : st) + ')';
+      c.appendChild(dot); var label = el('span'); label.appendChild(el('b', null, n));
+      label.appendChild(document.createTextNode(LABELS[st].toLowerCase())); c.appendChild(label);
+      counts.appendChild(c);
+    });
+
+    if (!sessions.length) { grid.appendChild(el('div', 'empty', 'No Claude sessions.')); return; }
+
+    sessions.forEach(function (s) {
+      var card = el('div', 'card ' + s.state);
+      // Line 1: title, how long ago. Line 2: state, detail, repo · branch.
+      var top = el('div', 'row');
+      top.appendChild(el('span', 'title', s.title || s.project));
+      var a = el('span', 'ago', ago(s.since)); a.setAttribute('data-since', s.since);
+      top.appendChild(a);
+      card.appendChild(top);
+
+      var bottom = el('div', 'row status');
+      var state = el('span', 'state');
+      state.appendChild(el('span', 'dot'));
+      state.appendChild(document.createTextNode(LABELS[s.state] || s.state));
+      bottom.appendChild(state);
+      if (s.detail) bottom.appendChild(el('span', 'detail', s.detail));
+      var where = el('span', 'where');
+      where.appendChild(document.createTextNode(s.repo || s.project));
+      if (s.branch) { where.appendChild(document.createTextNode(' · ')); where.appendChild(el('span', 'branch', s.branch)); }
+      bottom.appendChild(where);
+      card.appendChild(bottom);
+      grid.appendChild(card);
+    });
+  }
+
+  function setConn(ok, text) {
+    var c = document.getElementById('conn');
+    c.className = ok ? 'conn' : 'conn bad';
+    c.textContent = ok ? (base || '').replace(/^https?:\/\//, '') : (text || 'PC not reachable');
+  }
+
+  function tick() {
+    var d = new Date();
+    document.getElementById('clock').textContent =
+      ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    var list = document.querySelectorAll('.ago[data-since]');
+    for (var i = 0; i < list.length; i++) list[i].textContent = ago(list[i].getAttribute('data-since'));
+  }
+
+  // ---- screen off while nobody is at the PC ----
+  // Black when the PC had no keyboard/mouse input for screenOffAfterSeconds, or did not answer
+  // for a minute (asleep or off). A tap shows the page for a minute.
+  function shouldSleep() {
+    if (Date.now() < wokeUntil) return false;
+    if (Date.now() - lastOkAt > UNREACHABLE_SLEEP_MS) return true;
+    var pc = last && last.pc;
+    return !!(pc && pc.screenOffAfterSeconds > 0 && pc.idleSeconds >= pc.screenOffAfterSeconds);
+  }
+
+  function updateSleep() {
+    var s = shouldSleep();
+    if (s === asleep) return;
+    asleep = s;
+    document.getElementById('sleep').className = s ? 'show' : '';
+    // The Android app also turns the backlight to minimum.
+    if (window.CommandCenterApp && window.CommandCenterApp.setScreenOff) window.CommandCenterApp.setScreenOff(s);
+  }
+
+  document.getElementById('sleep').addEventListener('click', function (e) {
+    e.stopPropagation();
+    wokeUntil = Date.now() + TAP_WAKE_MS;
+    updateSleep();
+  });
+
+  function showSetup(show) { document.getElementById('setup').className = show ? 'show' : ''; }
+  document.getElementById('setupForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    token = document.getElementById('tokenInput').value.trim();
+    store.set('token', token);
+    showSetup(!token);
+    fails = 0; poll();
+  });
+
+  // Tap to go full screen (hides the browser bars). Phones ask for a tap first.
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('#setup')) return;
+    var de = document.documentElement, req = de.requestFullscreen || de.webkitRequestFullscreen;
+    if (!document.fullscreenElement && req) {
+      var p = req.call(de);
+      if (p && p.then && screen.orientation && screen.orientation.lock)
+        p.then(function () { return screen.orientation.lock('landscape'); }).catch(function () {});
+    }
+  });
+
+  // The ticker depends on the width: build it again after a rotation or resize.
+  window.addEventListener('resize', function () { tasksKey = null; renderTasks(); });
+
+  tick(); setInterval(function () { tick(); updateSleep(); }, 1000);
+  poll();
+})();
+</script>
+</body>
+</html>

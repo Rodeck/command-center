@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark square with four status tiles: needs you, working, done, idle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#0F1115" android:pathData="M20,0 H88 A20,20 0 0 1 108,20 V88 A20,20 0 0 1 88,108 H20 A20,20 0 0 1 0,88 V20 A20,20 0 0 1 20,0 Z" />
+    <path android:fillColor="#FF9A2E" android:pathData="M26,26 H50 V50 H26 Z" />
+    <path android:fillColor="#4C8DFF" android:pathData="M58,26 H82 V50 H58 Z" />
+    <path android:fillColor="#3ECF74" android:pathData="M26,58 H50 V82 H26 Z" />
+    <path android:fillColor="#5A606B" android:pathData="M58,58 H82 V82 H58 Z" />
+</vector>

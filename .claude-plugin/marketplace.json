@@ -1,0 +1,12 @@
+{
+  "name": "command-center",
+  "owner": { "name": "Rodeck" },
+  "description": "Plugins that work with the Command Center agent queue",
+  "plugins": [
+    {
+      "name": "issue-agent",
+      "source": "./plugin/issue-agent",
+      "description": "Works on one GitHub issue in its own git worktree: questions first, build, checks, tester and reviewer, then one approval question."
+    }
+  ]
+}

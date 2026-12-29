@@ -1,0 +1,92 @@
+<UserControl x:Class="CommandCenter.Views.AgentQueueView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:CommandCenter.Views">
+    <UserControl.Resources>
+        <views:VisibleWhenConverter x:Key="VisibleWhen" />
+        <views:AgentStateBrushConverter x:Key="StateBrush" />
+        <Style x:Key="StepButton" TargetType="Button" BasedOn="{StaticResource ButtonBase}">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="26" />
+        </Style>
+        <Style x:Key="StepValue" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Width" Value="26" />
+            <Setter Property="TextAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource ButtonBase}" Padding="10,3" Margin="0,-6,0,0"
+                    VerticalAlignment="Top" Command="{Binding Refresh}" Content="Refresh" />
+            <TextBlock Text="AGENTS" Style="{StaticResource SectionTitle}" />
+        </DockPanel>
+
+        <Border Style="{StaticResource Card}" Padding="0">
+            <StackPanel>
+                <!-- Queue switch and limits -->
+                <WrapPanel Margin="16,12,16,4">
+                    <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding Enabled}" Content="Start agents from the queue"
+                              VerticalAlignment="Center" Margin="0,0,28,8" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,28,8" ToolTip="How many agents work at the same time">
+                        <TextBlock Text="Parallel" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource StepButton}" Content="−" Command="{Binding FewerWorking}" AutomationProperties.Name="Fewer parallel agents" />
+                        <TextBlock Style="{StaticResource StepValue}" Text="{Binding MaxWorking, Mode=OneWay}" />
+                        <Button Style="{StaticResource StepButton}" Content="+" Command="{Binding MoreWorking}" AutomationProperties.Name="More parallel agents" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,28,8" ToolTip="Working + waiting for you. At this number no new agent starts">
+                        <TextBlock Text="Open at most" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource StepButton}" Content="−" Command="{Binding FewerOpen}" AutomationProperties.Name="Fewer open agents" />
+                        <TextBlock Style="{StaticResource StepValue}" Text="{Binding MaxOpen, Mode=OneWay}" />
+                        <Button Style="{StaticResource StepButton}" Content="+" Command="{Binding MoreOpen}" AutomationProperties.Name="More open agents" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding Summary}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,0,8" />
+                </WrapPanel>
+
+                <!-- The label that puts an issue in the queue -->
+                <WrapPanel Margin="16,0,16,12">
+                    <TextBlock Text="To queue an issue, add this label on GitHub:" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <Button Style="{StaticResource ButtonBase}" Padding="10,3" FontFamily="{StaticResource MonoFont}"
+                            Command="{Binding CopyLabel}" Content="{Binding ReadyLabel}" ToolTip="Copy the label" />
+                    <TextBlock Text="{Binding CopyResult}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="10,0,0,0" />
+                </WrapPanel>
+
+                <TextBlock Text="{Binding Error}" Foreground="{StaticResource ErrorBrush}" TextWrapping="Wrap" Margin="16,0,16,10"
+                           Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}" />
+
+                <ItemsControl ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,9">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource ButtonBase}" Content="Issue" Margin="8,0,0,0"
+                                            Command="{Binding OpenIssue}" ToolTip="Open the issue on GitHub" />
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="Open" Margin="12,0,0,0"
+                                            Command="{Binding Attach}" ToolTip="Open the session in a terminal: answer, approve, look"
+                                            Visibility="{Binding CanAttach, Converter={StaticResource VisibleWhen}}" />
+                                    <Ellipse Width="9" Height="9" Margin="0,0,12,0" VerticalAlignment="Center"
+                                             Fill="{Binding State, Converter={StaticResource StateBrush}}" />
+                                    <TextBlock Text="{Binding Number}" FontFamily="{StaticResource MonoFont}" Width="48" VerticalAlignment="Center"
+                                               Foreground="{StaticResource MutedBrush}" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"
+                                                   Visibility="{Binding Title, Converter={StaticResource VisibleWhen}}" />
+                                        <TextBlock Text="{Binding Detail}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{Binding State, Converter={StaticResource StateBrush}}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Text="No agents." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="16,2,16,14"
+                           Visibility="{Binding IsEmpty, Converter={StaticResource VisibleWhen}}" />
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>
