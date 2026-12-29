@@ -40,9 +40,10 @@ public sealed class SettingsStore
         try
         {
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), JsonOptions);
-            return settings == null
-                ? (AppSettings.CreateDefault(), "Settings file is empty. Using defaults.")
-                : (settings, null);
+            if (settings == null)
+                return (AppSettings.CreateDefault(), "Settings file is empty. Using defaults.");
+            settings.AgentQueue.MoveOldSettings();
+            return (settings, null);
         }
         catch (Exception ex) when (ex is JsonException or IOException)
         {

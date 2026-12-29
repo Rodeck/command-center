@@ -47,13 +47,21 @@
                     <TextBlock Text="{Binding Summary}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,0,8" />
                 </WrapPanel>
 
-                <!-- The label that puts an issue in the queue -->
-                <WrapPanel Margin="16,0,16,12">
-                    <TextBlock Text="To queue an issue, add this label on GitHub:" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                    <Button Style="{StaticResource ButtonBase}" Padding="10,3" FontFamily="{StaticResource MonoFont}"
-                            Command="{Binding CopyLabel}" Content="{Binding ReadyLabel}" ToolTip="Copy the label" />
-                    <TextBlock Text="{Binding CopyResult}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="10,0,0,0" />
-                </WrapPanel>
+                <!-- Projects: switch, and the label that puts an issue in the queue -->
+                <ItemsControl ItemsSource="{Binding Projects}" Margin="16,0,16,8">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <WrapPanel Margin="0,0,0,6">
+                                <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding Enabled}" Content="{Binding Name}"
+                                          ToolTip="{Binding Repo}" VerticalAlignment="Center" MinWidth="200" Margin="0,0,16,0" />
+                                <TextBlock Text="Label to queue an issue:" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                <Button Style="{StaticResource ButtonBase}" Padding="10,3" FontFamily="{StaticResource MonoFont}"
+                                        Command="{Binding CopyLabel}" Content="{Binding ReadyLabel}" ToolTip="Copy the label" />
+                                <TextBlock Text="{Binding CopyResult}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="10,0,0,0" />
+                            </WrapPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
 
                 <TextBlock Text="{Binding Error}" Foreground="{StaticResource ErrorBrush}" TextWrapping="Wrap" Margin="16,0,16,10"
                            Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}" />

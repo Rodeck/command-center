@@ -13,7 +13,7 @@ Everything special about the project is in **`.claude/issue-agent.md`** of the r
 the app, how to test, what is risky, how to publish. Read it first. It wins over the defaults here, except for the
 [safety rules](#safety-rules).
 
-No profile → stop, and offer to write one from `${CLAUDE_PLUGIN_ROOT}/examples/issue-agent.md`.
+No profile → stop, and tell the owner to run `/issue-agent:setup` first.
 
 ## Labels
 

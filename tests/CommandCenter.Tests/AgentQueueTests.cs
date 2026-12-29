@@ -60,7 +60,7 @@ public class AgentQueueTests : IDisposable
     [Fact]
     public void Queue_order_is_priority_then_age()
     {
-        var ready = AgentQueuePlanner.Ready(
+        var items = AgentQueuePlanner.BuildItems([Work("me/app", [],
             [
                 Issue(1, "agent ready"),
                 Issue(9, "agent ready", "priority: P2"),
@@ -69,31 +69,75 @@ public class AgentQueueTests : IDisposable
                 Issue(2, "bug"),
                 Issue(3, "agent ready", "in progress"),
                 Issue(4, "agent ready", "input needed"),
-            ], "agent ready");
+            ])]);
 
-        Assert.Equal([20, 5, 9, 1], ready.Select(i => i.Number));
+        Assert.Equal([20, 5, 9, 1], items.Select(i => i.Issue));
     }
 
     [Fact]
     public void Limits_working_and_open_agents()
     {
         QueueIssue[] issues = [Issue(1, "in progress"), Issue(2, "input needed"), Issue(3, "agent ready")];
-        var items = AgentQueuePlanner.BuildItems([Session(1, "working"), Session(2, "done")], issues, "agent ready");
+        var items = AgentQueuePlanner.BuildItems([Work("me/app", [Session(1, "working"), Session(2, "done")], issues)]);
 
         Assert.Equal([AgentState.NeedsYou, AgentState.Working, AgentState.Queued], items.Select(i => i.State));
-        Assert.Null(AgentQueuePlanner.Next(items, maxWorking: 1, maxOpen: 9));
-        Assert.Null(AgentQueuePlanner.Next(items, maxWorking: 9, maxOpen: 2));
-        Assert.Equal(3, AgentQueuePlanner.Next(items, maxWorking: 2, maxOpen: 3)!.Issue);
+        Assert.Null(AgentQueuePlanner.Next(items, maxWorking: 1, maxOpen: 9, _ => true));
+        Assert.Null(AgentQueuePlanner.Next(items, maxWorking: 9, maxOpen: 2, _ => true));
+        Assert.Equal(3, AgentQueuePlanner.Next(items, maxWorking: 2, maxOpen: 3, _ => true)!.Issue);
     }
 
     [Fact]
     public void An_issue_marked_ready_again_is_queued_only_after_its_session_ended()
     {
         QueueIssue[] issues = [Issue(1, "agent ready"), Issue(2, "agent ready")];
-        var items = AgentQueuePlanner.BuildItems([Session(1, "stopped"), Session(2, "working")], issues, "agent ready");
+        var items = AgentQueuePlanner.BuildItems([Work("me/app", [Session(1, "stopped"), Session(2, "working")], issues)]);
 
         Assert.Equal(1, Assert.Single(items, i => i.State == AgentState.Queued).Issue);
         Assert.Equal(2, items.Select(i => i.Issue).Distinct().Count());
+    }
+
+    [Fact]
+    public void Same_issue_number_in_two_projects_is_two_items()
+    {
+        var items = AgentQueuePlanner.BuildItems([
+            Work("me/one", [Session(7, "working")], [Issue(7, "in progress")]),
+            Work("me/two", [], [Issue(7, "agent ready")]),
+        ]);
+
+        Assert.Equal([("me/one", AgentState.Working), ("me/two", AgentState.Queued)], items.Select(i => (i.Repo, i.State)));
+    }
+
+    [Fact]
+    public void One_queue_and_one_limit_for_all_projects()
+    {
+        var items = AgentQueuePlanner.BuildItems([
+            Work("me/one", [Session(1, "working")], [Issue(1, "in progress"), Issue(5, "agent ready")]),
+            Work("me/two", [], [Issue(4, "agent ready"), Issue(9, "agent ready", "priority: P1")]),
+            Work("me/off", [], [Issue(2, "agent ready", "priority: P1")], canStart: false),
+        ]);
+
+        Assert.Equal([("me/two", 9), ("me/two", 4), ("me/one", 5), ("me/off", 2)],
+            items.Where(i => i.State == AgentState.Queued).Select(i => (i.Repo, i.Issue)));
+        Assert.Null(AgentQueuePlanner.Next(items, maxWorking: 1, maxOpen: 9, _ => true));
+        Assert.Equal(9, AgentQueuePlanner.Next(items, maxWorking: 2, maxOpen: 9, _ => true)!.Issue);
+        Assert.Equal(5, AgentQueuePlanner.Next(items, maxWorking: 2, maxOpen: 9, repo => repo == "me/one")!.Issue);
+    }
+
+    [Theory]
+    [InlineData("me/two", @"D:\p\two", null)]
+    [InlineData("me/two", @"D:\p\one-more", null)]
+    [InlineData("", @"D:\p\two", "set repo and folder")]
+    [InlineData("ME/One", @"D:\p\two", "twice")]
+    [InlineData("me/two", "d:/p/one/", "overlaps")]
+    [InlineData("me/two", @"D:\p\one\inner", "overlaps")]
+    [InlineData("me/two", @"D:\p", "overlaps")]
+    public void Checks_project_settings(string repo, string folder, string? expected)
+    {
+        var error = AgentQueuePlanner.SettingsError(Project(repo, folder), [Project("me/one", @"D:\p\one")]);
+        if (expected == null)
+            Assert.Null(error);
+        else
+            Assert.Contains(expected, error);
     }
 
     [Fact]
@@ -112,72 +156,115 @@ public class AgentQueueTests : IDisposable
     [Fact]
     public async Task Takes_the_issue_before_starting_and_counts_it_until_it_is_listed()
     {
-        var fake = new FakeCommands { Issues = IssuesJson("agent ready", 10, 11) };
+        var fake = new FakeCommands { Issues = { ["me/app"] = IssuesJson("agent ready", 10, 11) } };
         var service = Service(fake, new AgentQueueSettings { Enabled = true, MaxWorking = 1, MaxOpen = 3 });
 
         await service.TickAsync(Now);
-        fake.Issues = IssuesJson("agent ready", 11);
+        fake.Issues["me/app"] = IssuesJson("agent ready", 11);
         await service.TickAsync(Now.AddSeconds(10));
 
-        Assert.Equal(["label 10 +in progress -agent ready", "start 10"], fake.Calls);
+        Assert.Equal(["label app 10 +in progress -agent ready", "start app 10"], fake.Calls);
         Assert.Equal(AgentState.Working, service.Items.Single(i => i.Issue == 10).State);
     }
 
     [Fact]
-    public async Task A_failed_start_puts_the_label_back_and_switches_off()
+    public async Task A_started_agent_of_one_project_uses_the_limit_of_all()
     {
-        var settings = new AgentQueueSettings { Enabled = true };
-        var fake = new FakeCommands { StartError = new InvalidOperationException("claude exit 1: not signed in") };
-        await Service(fake, settings).TickAsync(Now);
+        var fake = new FakeCommands { Issues = { ["me/app"] = IssuesJson("agent ready", 10), ["me/web"] = IssuesJson("agent ready", 11) } };
+        var service = Service(fake, new AgentQueueSettings { Enabled = true, MaxWorking = 1, MaxOpen = 3 }, "me/app", "me/web");
 
-        Assert.False(settings.Enabled);
-        Assert.Equal("label 10 +agent ready -in progress", fake.Calls.Last());
+        await service.TickAsync(Now);
+        fake.Issues["me/app"] = "[]";
+        await service.TickAsync(Now.AddSeconds(10));
+
+        Assert.Equal(["label app 10 +in progress -agent ready", "start app 10"], fake.Calls);
     }
 
     [Fact]
-    public async Task An_unclear_start_switches_off_and_leaves_the_labels()
+    public async Task A_failed_start_puts_the_label_back_and_switches_off_only_that_project()
     {
         var settings = new AgentQueueSettings { Enabled = true };
-        var fake = new FakeCommands { StartError = new TimeoutException("claude took longer than 45 s") };
-        await Service(fake, settings).TickAsync(Now);
+        var fake = new FakeCommands
+        {
+            Issues = { ["me/app"] = IssuesJson("agent ready", 10), ["me/web"] = IssuesJson("agent ready", 11) },
+            StartErrors = { ["me/app"] = new InvalidOperationException("claude exit 1: not signed in") },
+        };
+        var service = Service(fake, settings, "me/app", "me/web");
+        await service.TickAsync(Now);
 
-        Assert.False(settings.Enabled);
-        Assert.Equal(["label 10 +in progress -agent ready", "start 10"], fake.Calls);
+        Assert.True(settings.Enabled);
+        Assert.Equal([false, true], settings.Projects.Select(p => p.Enabled));
+        Assert.Equal("label app 10 +agent ready -in progress", fake.Calls.Last());
+
+        await service.TickAsync(Now.AddSeconds(10));
+        Assert.Equal("start web 11", fake.Calls.Last());
     }
 
     [Fact]
-    public async Task A_started_agent_that_never_shows_up_switches_the_queue_off()
+    public async Task An_unclear_start_switches_the_project_off_and_leaves_the_labels()
+    {
+        var settings = new AgentQueueSettings { Enabled = true };
+        var fake = new FakeCommands { StartErrors = { ["me/app"] = new TimeoutException("claude took longer than 45 s") } };
+        await Service(fake, settings).TickAsync(Now);
+
+        Assert.False(settings.Projects[0].Enabled);
+        Assert.Equal(["label app 10 +in progress -agent ready", "start app 10"], fake.Calls);
+    }
+
+    [Fact]
+    public async Task A_started_agent_that_never_shows_up_switches_the_project_off()
     {
         var settings = new AgentQueueSettings { Enabled = true };
         var fake = new FakeCommands();
         var service = Service(fake, settings);
         await service.TickAsync(Now);
-        fake.Issues = "[]";
+        fake.Issues["me/app"] = "[]";
         await service.TickAsync(Now.AddMinutes(3));
 
-        Assert.False(settings.Enabled);
+        Assert.False(settings.Projects[0].Enabled);
     }
 
     [Fact]
-    public async Task Starts_nothing_when_the_session_list_cannot_be_read()
+    public async Task A_project_that_cannot_be_read_starts_nothing_and_the_others_go_on()
     {
-        var fake = new FakeCommands { SessionsError = new InvalidOperationException("claude exit 1") };
-        var service = Service(fake, new AgentQueueSettings { Enabled = true });
+        var fake = new FakeCommands
+        {
+            Issues = { ["me/app"] = IssuesJson("agent ready", 10), ["me/web"] = IssuesJson("agent ready", 11) },
+            SessionErrors = { ["me/app"] = new InvalidOperationException("claude exit 1") },
+        };
+        var service = Service(fake, new AgentQueueSettings { Enabled = true }, "me/app", "me/web");
         await service.TickAsync(Now);
+
+        Assert.Equal(["label web 11 +in progress -agent ready", "start web 11"], fake.Calls);
+        Assert.Equal("app: claude exit 1", service.Error);
+    }
+
+    [Fact]
+    public async Task Agents_of_a_project_that_cannot_be_read_any_more_still_count()
+    {
+        var fake = new FakeCommands
+        {
+            Issues = { ["me/app"] = IssuesJson("in progress", 10), ["me/web"] = "[]" },
+            Sessions = { ["me/app"] = """[{ "id": "a", "kind": "background", "name": "issue-10", "state": "working" }]""" },
+        };
+        var service = Service(fake, new AgentQueueSettings { Enabled = true, MaxWorking = 1 }, "me/app", "me/web");
+        await service.TickAsync(Now);
+        fake.SessionErrors["me/app"] = new InvalidOperationException("claude exit 1");
+        fake.Issues["me/web"] = IssuesJson("agent ready", 11);
+        await service.TickAsync(Now.AddMinutes(2));
 
         Assert.Empty(fake.Calls);
-        Assert.NotNull(service.Error);
+        Assert.Equal(2, service.Items.Count);
     }
 
     [Fact]
-    public async Task Without_a_repo_it_says_what_to_set_and_reads_nothing()
+    public async Task Without_a_project_it_says_what_to_set()
     {
-        var fake = new FakeCommands { SessionsError = new InvalidOperationException("must not be called") };
-        var settings = new AgentQueueSettings { Enabled = true };
-        var service = new AgentQueueService(new ActivityLog(Path.Combine(_dir, "app.log")), () => settings, fake, _ => { });
+        var fake = new FakeCommands();
+        var service = Service(fake, new AgentQueueSettings { Enabled = true }, []);
         await service.TickAsync(Now);
 
-        Assert.Contains("agentQueue.repo", service.Error);
+        Assert.Contains("agentQueue.projects", service.Error);
         Assert.Empty(fake.Calls);
     }
 
@@ -187,11 +274,18 @@ public class AgentQueueTests : IDisposable
     public void Start_prompt_gets_the_issue_number(string template, string expected) =>
         Assert.Equal(expected, AgentQueuePlanner.StartPrompt(template, 12));
 
-    private AgentQueueService Service(FakeCommands fake, AgentQueueSettings settings)
+    private static ProjectWork Work(string repo, AgentSession[] sessions, QueueIssue[] issues, bool canStart = true) =>
+        new(repo, sessions, issues, "agent ready", canStart);
+
+    private static AgentProjectSettings Project(string repo, string folder) => new() { Repo = repo, Folder = folder };
+
+    private AgentQueueService Service(FakeCommands fake, AgentQueueSettings settings) => Service(fake, settings, "me/app");
+
+    private AgentQueueService Service(FakeCommands fake, AgentQueueSettings settings, params string[] repos)
     {
-        settings.Repo = "me/app";
-        settings.Folder = "app";
-        return new(new ActivityLog(Path.Combine(_dir, "app.log")), () => settings, fake, _ => settings.Enabled = false);
+        settings.Projects = repos.Select(r => Project(r, r.Replace('/', '-'))).ToList();
+        return new(new ActivityLog(Path.Combine(_dir, "app.log")), () => settings, fake,
+            (repo, _) => settings.Projects.Single(p => p.Repo == repo).Enabled = false);
     }
 
     private static string IssuesJson(string label, params int[] numbers) =>
@@ -201,28 +295,31 @@ public class AgentQueueTests : IDisposable
     private sealed class FakeCommands : IAgentCommands
     {
         public List<string> Calls { get; } = [];
-        public string Issues { get; set; } = IssuesJson("agent ready", 10);
-        public Exception? StartError { get; init; }
-        public Exception? SessionsError { get; init; }
+        public Dictionary<string, string> Issues { get; } = new() { ["me/app"] = IssuesJson("agent ready", 10) };
+        public Dictionary<string, string> Sessions { get; } = [];
+        public Dictionary<string, Exception> StartErrors { get; } = [];
+        public Dictionary<string, Exception> SessionErrors { get; } = [];
 
-        public Task<string> ListSessionsAsync(AgentQueueSettings settings, CancellationToken ct) =>
-            SessionsError == null ? Task.FromResult("[]") : Task.FromException<string>(SessionsError);
+        public Task<string> ListSessionsAsync(AgentProjectSettings project, CancellationToken ct) =>
+            SessionErrors.TryGetValue(project.Repo, out var error)
+                ? Task.FromException<string>(error)
+                : Task.FromResult(Sessions.GetValueOrDefault(project.Repo, "[]"));
 
-        public Task<string> ListIssuesAsync(AgentQueueSettings settings, CancellationToken ct) => Task.FromResult(Issues);
+        public Task<string> ListIssuesAsync(AgentProjectSettings project, CancellationToken ct) => Task.FromResult(Issues[project.Repo]);
 
-        public Task SetLabelsAsync(AgentQueueSettings settings, int issue, string add, string remove, CancellationToken ct)
+        public Task SetLabelsAsync(AgentProjectSettings project, int issue, string add, string remove, CancellationToken ct)
         {
-            Calls.Add($"label {issue} +{add} -{remove}");
+            Calls.Add($"label {project.Name} {issue} +{add} -{remove}");
             return Task.CompletedTask;
         }
 
-        public Task StartAsync(AgentQueueSettings settings, int issue, CancellationToken ct)
+        public Task StartAsync(AgentProjectSettings project, int issue, CancellationToken ct)
         {
-            Calls.Add($"start {issue}");
-            return StartError == null ? Task.CompletedTask : Task.FromException(StartError);
+            Calls.Add($"start {project.Name} {issue}");
+            return StartErrors.TryGetValue(project.Repo, out var error) ? Task.FromException(error) : Task.CompletedTask;
         }
 
-        public void Attach(AgentQueueSettings settings, string sessionId) { }
-        public void OpenIssue(AgentQueueSettings settings, int issue) { }
+        public void Attach(AgentProjectSettings project, string sessionId) { }
+        public void OpenIssue(AgentProjectSettings project, int issue) { }
     }
 }

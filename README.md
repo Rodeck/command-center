@@ -78,14 +78,16 @@ On Windows 10, new tray icons go to the hidden `^` area. Drag the icon onto the 
 
 ## Agents (queue for GitHub issues)
 
-The AGENTS section starts Claude Code background agents for the issues of one GitHub repository and shows what each one does.
+The AGENTS section starts Claude Code background agents for the issues of one or more GitHub repositories and shows what each one does.
 **It is off until you switch it on.** The switch is saved, so it stays on after a restart of the app.
 
-- Put the label **`agent ready`** on an issue. Order: `priority: P1`, `P2`, `P3`, no priority; then the oldest issue.
+- Put the label **`agent ready`** on an issue. There is one queue for all projects. Order: `priority: P1`, `P2`, `P3`,
+  no priority; then the oldest issue.
 - The app sets `in progress`, removes `agent ready` and runs `claude --bg -n issue-<N> --permission-mode auto "<startPrompt>"`
   in the project folder. One start at a time.
 - **Parallel**: how many agents work at the same time. **Open at most**: working + waiting for you; at this number no new
-  agent starts. Lower numbers never stop a running agent, and neither does switching the queue off.
+  agent starts. Both count all projects together. Lower numbers never stop a running agent, and neither does switching the queue off.
+- Each project has its own switch. Off: no new agents there; its running agents go on and still count.
 - **Open** opens the session in a terminal, where you answer and approve. The app never answers, approves or merges.
 
 | Row | Meaning |
@@ -100,14 +102,25 @@ Claude reports "done" after every finished turn, so the app also looks at the is
 `input needed` = needs you. Sessions belong to an issue by name (`issue-12`) or worktree folder (`issue-12-…`), so agents
 you start by hand are shown and counted too.
 
-If a start goes wrong, the queue switches itself off and says why in ACTIVITY. It does not look at your Claude usage limits.
+If a start goes wrong, that project switches itself off and says why in ACTIVITY; the other projects go on. The queue does not look at your Claude usage limits.
 It reads Claude's list every 10 s and GitHub every 60 s, only while the queue is on or the window is open.
 Needs `claude` and `gh`, both signed in. `ANTHROPIC_API_KEY` is not passed on, so agents use the subscription.
 
-Settings: `"agentQueue": { "enabled": false, "repo": "me/my-app", "folder": "D:\\projects\\my-app",
-"startPrompt": "/issue-agent:work #{issue}", "readyLabel": "agent ready", "maxWorking": 1, "maxOpen": 3, "permissionMode": "auto" }`.
-`repo` and `folder` are empty at first. `startPrompt` is the first message of the agent; without it the app sends `/worktree #{issue}`,
-for a project with its own skill of that name.
+Settings (press Reload after a change):
+
+```json
+"agentQueue": {
+  "enabled": false, "maxWorking": 1, "maxOpen": 3,
+  "projects": [
+    { "repo": "me/my-app", "folder": "D:\\projects\\my-app" },
+    { "repo": "me/my-site", "folder": "D:\\projects\\my-site", "startPrompt": "/my-own-skill #{issue}" }
+  ]
+}
+```
+
+Each project can also have `enabled` (true), `startPrompt` (`/issue-agent:work #{issue}`, the first message of the agent),
+`readyLabel` (`agent ready`) and `permissionMode` (`auto`). The folders must not be inside each other.
+Settings of older versions, with `repo` and `folder` directly in `agentQueue`, become the first project.
 
 ### The agent itself: `issue-agent` plugin
 
@@ -120,11 +133,15 @@ The app only starts agents. What an agent does is in the Claude Code plugin [`pl
 Everything special about your project is in one file, `.claude/issue-agent.md` in your repository: checks, how to run and test the app, what is risky,
 how to publish. Start from [the example](plugin/issue-agent/examples/issue-agent.md).
 
+**Add a project**, in its folder:
+
 ```powershell
-claude plugin marketplace add <path or GitHub repo of command-center>
-claude plugin install issue-agent@command-center
-gh label create "agent ready"; gh label create "in progress"; gh label create "input needed"   # in your repository
+claude plugin marketplace add Rodeck/command-center --scope project
+claude plugin install issue-agent@command-center --scope project
 ```
+
+Then start `claude` there and run `/issue-agent:setup`. It reads the project, asks what it cannot find out, writes the profile, creates the labels and
+shows the block for `agentQueue.projects`. Commit `.claude/issue-agent.md` and `.claude/settings.json` before the first agent starts.
 
 ## Phone dashboard
 

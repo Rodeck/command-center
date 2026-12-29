@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using CommandCenter.Settings;
 
 namespace CommandCenter.Features.AgentQueue;
 
@@ -16,8 +17,12 @@ public sealed record QueueIssue(int Number, string Title, IReadOnlyList<string> 
 /// <summary>A background session that works on an issue, from <c>claude agents --json --all</c>.</summary>
 public sealed record AgentSession(string Id, int Issue, string? State, string? Status, string? WaitingFor, DateTime StartedAt);
 
-/// <summary>One row in the window. SessionId is null while the issue waits in the queue.</summary>
-public sealed record AgentItem(int Issue, string? Title, AgentState State, string Detail, string? SessionId, DateTime? StartedAt);
+/// <summary>What was read for one project. CanStart is false when no new agent may start there.</summary>
+public sealed record ProjectWork(
+    string Repo, IReadOnlyList<AgentSession> Sessions, IReadOnlyList<QueueIssue> OpenIssues, string ReadyLabel, bool CanStart = true);
+
+/// <summary>One row in the window. SessionId is null while the issue waits in the queue. An issue number is only unique with its Repo.</summary>
+public sealed record AgentItem(string Repo, int Issue, string? Title, AgentState State, string Detail, string? SessionId, DateTime? StartedAt);
 
 /// <summary>Rules of the agent queue. No I/O, so it can be tested.</summary>
 public static partial class AgentQueuePlanner
@@ -110,56 +115,86 @@ public static partial class AgentQueuePlanner
         }
     }
 
-    /// <summary>Issues with the ready label, best first: priority P1, P2, P3, none; then the oldest.</summary>
-    public static IReadOnlyList<QueueIssue> Ready(IEnumerable<QueueIssue> open, string readyLabel) =>
-        open.Where(i => i.Has(readyLabel) && !i.Has(InProgressLabel) && !i.Has(InputNeededLabel))
-            .OrderBy(Priority)
-            .ThenBy(i => i.CreatedAt)
-            .ThenBy(i => i.Number)
-            .ToList();
+    /// <summary>Issues with the ready label that no agent has taken.</summary>
+    private static IEnumerable<QueueIssue> Ready(ProjectWork project) =>
+        project.OpenIssues.Where(i => i.Has(project.ReadyLabel) && !i.Has(InProgressLabel) && !i.Has(InputNeededLabel));
 
-    /// <summary>Rows for the window: all sessions (only the newest ended ones), then the queue in start order.</summary>
-    public static IReadOnlyList<AgentItem> BuildItems(
-        IReadOnlyList<AgentSession> sessions, IReadOnlyList<QueueIssue> open, string readyLabel)
+    /// <summary>
+    /// Rows for the window: all sessions (only the newest ended ones), then one queue for all projects in start order:
+    /// priority P1, P2, P3, none; then the oldest issue. Issues of projects that cannot start come last.
+    /// </summary>
+    public static IReadOnlyList<AgentItem> BuildItems(IReadOnlyList<ProjectWork> projects)
     {
-        var byNumber = open.ToDictionary(i => i.Number);
-        var items = sessions
-            .Select(s =>
+        var items = projects.SelectMany(p =>
+        {
+            var byNumber = p.OpenIssues.ToDictionary(i => i.Number);
+            return p.Sessions.Select(s =>
             {
                 var issue = byNumber.GetValueOrDefault(s.Issue);
                 var (state, detail) = Describe(s, issue);
-                return new AgentItem(s.Issue, issue?.Title, state, detail, s.Id, s.StartedAt);
-            })
-            .ToList();
+                return new AgentItem(p.Repo, s.Issue, issue?.Title, state, detail, s.Id, s.StartedAt);
+            });
+        }).ToList();
 
         // An ended session does not keep its issue out of the queue: the label was set again.
-        var active = items.Where(i => IsOpen(i.State)).Select(i => i.Issue).ToHashSet();
-        var queued = Ready(open, readyLabel).Where(i => !active.Contains(i.Number)).ToList();
-        var queuedNumbers = queued.Select(i => i.Number).ToHashSet();
+        var active = items.Where(i => IsOpen(i.State)).Select(i => (i.Repo, i.Issue)).ToHashSet();
+        var queued = projects
+            .SelectMany(p => Ready(p).Select(issue => (Project: p, Issue: issue)))
+            .Where(q => !active.Contains((q.Project.Repo, q.Issue.Number)))
+            .OrderByDescending(q => q.Project.CanStart)
+            .ThenBy(q => Priority(q.Issue))
+            .ThenBy(q => q.Issue.CreatedAt)
+            .ThenBy(q => q.Issue.Number)
+            .ToList();
+        var queuedKeys = queued.Select(q => (q.Project.Repo, q.Issue.Number)).ToHashSet();
 
         var ended = items
-            .Where(i => i.State is AgentState.Finished or AgentState.Stopped && !queuedNumbers.Contains(i.Issue))
+            .Where(i => i.State is AgentState.Finished or AgentState.Stopped && !queuedKeys.Contains((i.Repo, i.Issue)))
             .OrderByDescending(i => i.StartedAt)
             .Take(MaxEndedShown);
 
         return items.Where(i => i.State is AgentState.NeedsYou or AgentState.Failed or AgentState.Working)
-            .Where(i => !queuedNumbers.Contains(i.Issue))
+            .Where(i => !queuedKeys.Contains((i.Repo, i.Issue)))
             .OrderBy(i => i.State).ThenBy(i => i.StartedAt)
-            .Concat(queued.Select((q, n) => new AgentItem(q.Number, q.Title, AgentState.Queued, $"in the queue, {n + 1}.", null, null)))
+            .Concat(queued.Select((q, n) => new AgentItem(q.Project.Repo, q.Issue.Number, q.Issue.Title, AgentState.Queued,
+                q.Project.CanStart ? $"in the queue, {n + 1}." : "waits, its project does not start agents now", null, null)))
             .Concat(ended)
             .ToList();
     }
 
     /// <summary>
-    /// The issue to start now, or null. Two limits: how many agents work at the same time, and how many
-    /// are open in total (working or waiting for you), so questions do not pile up.
+    /// The issue to start now, or null. Two limits for all projects together: how many agents work at the same time,
+    /// and how many are open in total (working or waiting for you), so questions do not pile up.
     /// </summary>
-    public static AgentItem? Next(IReadOnlyList<AgentItem> items, int maxWorking, int maxOpen)
+    public static AgentItem? Next(IReadOnlyList<AgentItem> items, int maxWorking, int maxOpen, Func<string, bool> canStart)
     {
         if (items.Count(i => i.State == AgentState.Working) >= maxWorking || items.Count(i => IsOpen(i.State)) >= maxOpen)
             return null;
-        return items.FirstOrDefault(i => i.State == AgentState.Queued);
+        return items.FirstOrDefault(i => i.State == AgentState.Queued && canStart(i.Repo));
     }
+
+    /// <summary>
+    /// What is wrong with a project's settings, or null. Folders must not overlap: Claude lists sessions by folder,
+    /// so the agents of the inner project would also count for the outer one.
+    /// </summary>
+    public static string? SettingsError(AgentProjectSettings project, IEnumerable<AgentProjectSettings> before)
+    {
+        if (string.IsNullOrWhiteSpace(project.Repo) || string.IsNullOrWhiteSpace(project.Folder))
+            return "set repo and folder in agentQueue.projects";
+        foreach (var other in before)
+        {
+            if (string.Equals(other.Repo, project.Repo, StringComparison.OrdinalIgnoreCase))
+                return "the repo is in agentQueue.projects twice";
+            if (Inside(project.Folder, other.Folder) || Inside(other.Folder, project.Folder))
+                return $"its folder overlaps the folder of {other.Name}";
+        }
+        return null;
+    }
+
+    private static bool Inside(string folder, string parent) =>
+        !string.IsNullOrWhiteSpace(parent) && Slashed(folder).StartsWith(Slashed(parent), StringComparison.OrdinalIgnoreCase);
+
+    private static string Slashed(string folder) => folder.Trim().Replace('/', '\\').TrimEnd('\\') + '\\';
 
     private static bool IsOpen(AgentState state) => state is AgentState.Working or AgentState.NeedsYou;
 

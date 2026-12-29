@@ -1,6 +1,6 @@
 # Issue agent profile
 
-Copy this file to `.claude/issue-agent.md` in your repository and change it. The `issue-agent` plugin reads it.
+`/issue-agent:setup` writes this file for your project. By hand: copy it to `.claude/issue-agent.md` in your repository and change it.
 
 ## Repo
 `me/my-app`, main branch `main`.

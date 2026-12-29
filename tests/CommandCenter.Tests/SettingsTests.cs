@@ -66,6 +66,25 @@ public class SettingsTests : IDisposable
     }
 
     [Fact]
+    public void Agent_queue_of_an_older_version_becomes_the_first_project()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(FilePath, """
+            { "agentQueue": { "enabled": true, "repo": "me/my-app", "folder": "D:\\my-app", "readyLabel": "go", "maxWorking": 3, "maxOpen": 5 } }
+            """);
+        var store = new SettingsStore(FilePath);
+        store.Save(store.Load().Settings);
+        var queue = store.Load().Settings.AgentQueue;
+
+        Assert.True(queue.Enabled);
+        Assert.Equal((3, 5), (queue.MaxWorking, queue.MaxOpen));
+        var project = Assert.Single(queue.Projects);
+        Assert.Equal(("me/my-app", @"D:\my-app", "go", "/worktree #{issue}", true),
+            (project.Repo, project.Folder, project.ReadyLabel, project.StartPrompt, project.Enabled));
+        Assert.Null(queue.Repo);
+    }
+
+    [Fact]
     public void Invalid_file_returns_error_and_is_not_overwritten()
     {
         Directory.CreateDirectory(_dir);

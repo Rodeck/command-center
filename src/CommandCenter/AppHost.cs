@@ -31,10 +31,14 @@ public sealed class AppHost : IDisposable
         Stats = new RemoteStatsService(Log, () => Settings.PhoneDashboard.Stats);
         EnchAuth = new EnchNotesAuth(Log, Path.Combine(Path.GetDirectoryName(Store.FilePath)!, "enchnotes-token.json"));
         Tasks = new EnchTasksService(Log, EnchAuth, () => Settings.EnchNotes);
-        AgentQueue = new AgentQueueService(Log, () => Settings.AgentQueue, new AgentCommands(), reason =>
+        AgentQueue = new AgentQueueService(Log, () => Settings.AgentQueue, new AgentCommands(), (repo, reason) =>
         {
-            UpdateAgentQueue(s => s.Enabled = false);
-            Log.Error($"Agent queue switched off: {reason}.");
+            UpdateAgentQueue(s =>
+            {
+                foreach (var project in s.Projects.Where(p => string.Equals(p.Repo, repo, StringComparison.OrdinalIgnoreCase)))
+                    project.Enabled = false;
+            });
+            Log.Error($"Agents: {repo} switched off: {reason}.");
         });
 
         _hotkeys.Pressed += id => _ = RunActionAsync(id);

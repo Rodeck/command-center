@@ -10,12 +10,12 @@ namespace CommandCenter.Features.AgentQueue;
 /// <summary>The outside commands of the queue. An interface, so tests never start a real agent.</summary>
 public interface IAgentCommands
 {
-    Task<string> ListSessionsAsync(AgentQueueSettings settings, CancellationToken ct);
-    Task<string> ListIssuesAsync(AgentQueueSettings settings, CancellationToken ct);
-    Task SetLabelsAsync(AgentQueueSettings settings, int issue, string add, string remove, CancellationToken ct);
-    Task StartAsync(AgentQueueSettings settings, int issue, CancellationToken ct);
-    void Attach(AgentQueueSettings settings, string sessionId);
-    void OpenIssue(AgentQueueSettings settings, int issue);
+    Task<string> ListSessionsAsync(AgentProjectSettings project, CancellationToken ct);
+    Task<string> ListIssuesAsync(AgentProjectSettings project, CancellationToken ct);
+    Task SetLabelsAsync(AgentProjectSettings project, int issue, string add, string remove, CancellationToken ct);
+    Task StartAsync(AgentProjectSettings project, int issue, CancellationToken ct);
+    void Attach(AgentProjectSettings project, string sessionId);
+    void OpenIssue(AgentProjectSettings project, int issue);
 }
 
 /// <summary>Runs <c>claude</c> and <c>gh</c>. Uses their own sign-in, so no secret is stored here.</summary>
@@ -26,34 +26,34 @@ public sealed partial class AgentCommands : IAgentCommands
     [GeneratedRegex("^[0-9A-Za-z-]+$")]
     private static partial Regex IdPattern();
 
-    public Task<string> ListSessionsAsync(AgentQueueSettings settings, CancellationToken ct) =>
-        RunAsync(settings, FindClaude(), ["agents", "--json", "--all", "--cwd", settings.Folder], ct);
+    public Task<string> ListSessionsAsync(AgentProjectSettings project, CancellationToken ct) =>
+        RunAsync(project, FindClaude(), ["agents", "--json", "--all", "--cwd", project.Folder], ct);
 
-    public Task<string> ListIssuesAsync(AgentQueueSettings settings, CancellationToken ct) =>
-        RunAsync(settings, "gh", ["issue", "list", "-R", settings.Repo, "--state", "open", "--limit", "500",
+    public Task<string> ListIssuesAsync(AgentProjectSettings project, CancellationToken ct) =>
+        RunAsync(project, "gh", ["issue", "list", "-R", project.Repo, "--state", "open", "--limit", "500",
             "--json", "number,title,labels,createdAt"], ct);
 
-    public Task SetLabelsAsync(AgentQueueSettings settings, int issue, string add, string remove, CancellationToken ct) =>
-        RunAsync(settings, "gh", ["issue", "edit", $"{issue}", "-R", settings.Repo, "--add-label", add, "--remove-label", remove], ct);
+    public Task SetLabelsAsync(AgentProjectSettings project, int issue, string add, string remove, CancellationToken ct) =>
+        RunAsync(project, "gh", ["issue", "edit", $"{issue}", "-R", project.Repo, "--add-label", add, "--remove-label", remove], ct);
 
-    public Task StartAsync(AgentQueueSettings settings, int issue, CancellationToken ct) =>
-        RunAsync(settings, FindClaude(), ["--bg", "-n", AgentQueuePlanner.SessionName(issue),
-            "--permission-mode", settings.PermissionMode, AgentQueuePlanner.StartPrompt(settings.StartPrompt, issue)], ct, readOutput: false);
+    public Task StartAsync(AgentProjectSettings project, int issue, CancellationToken ct) =>
+        RunAsync(project, FindClaude(), ["--bg", "-n", AgentQueuePlanner.SessionName(issue),
+            "--permission-mode", project.PermissionMode, AgentQueuePlanner.StartPrompt(project.StartPrompt, issue)], ct, readOutput: false);
 
     /// <summary>Opens the session in a new terminal window.</summary>
-    public void Attach(AgentQueueSettings settings, string sessionId)
+    public void Attach(AgentProjectSettings project, string sessionId)
     {
         if (!IdPattern().IsMatch(sessionId))
             throw new InvalidOperationException("the session id is not valid");
         Process.Start(new ProcessStartInfo(FindClaude(), $"attach {sessionId}")
         {
             UseShellExecute = true, // a console program started this way gets its own window
-            WorkingDirectory = settings.Folder,
+            WorkingDirectory = project.Folder,
         })?.Dispose();
     }
 
-    public void OpenIssue(AgentQueueSettings settings, int issue) =>
-        Process.Start(new ProcessStartInfo($"https://github.com/{settings.Repo}/issues/{issue}") { UseShellExecute = true })?.Dispose();
+    public void OpenIssue(AgentProjectSettings project, int issue) =>
+        Process.Start(new ProcessStartInfo($"https://github.com/{project.Repo}/issues/{issue}") { UseShellExecute = true })?.Dispose();
 
     /// <summary>claude.exe from PATH, or from its default install folder (a tray app can have an old PATH).</summary>
     private static string FindClaude()
@@ -66,11 +66,11 @@ public sealed partial class AgentCommands : IAgentCommands
             .FirstOrDefault(File.Exists) ?? throw new InvalidOperationException("claude.exe not found on PATH");
     }
 
-    private static async Task<string> RunAsync(AgentQueueSettings settings, string file, IEnumerable<string> args,
+    private static async Task<string> RunAsync(AgentProjectSettings project, string file, IEnumerable<string> args,
         CancellationToken ct, bool readOutput = true)
     {
-        if (!Directory.Exists(settings.Folder))
-            throw new InvalidOperationException($"folder {settings.Folder} not found");
+        if (!Directory.Exists(project.Folder))
+            throw new InvalidOperationException($"folder {project.Folder} not found");
 
         var psi = new ProcessStartInfo(file)
         {
@@ -81,7 +81,7 @@ public sealed partial class AgentCommands : IAgentCommands
             StandardErrorEncoding = Encoding.UTF8,
             UseShellExecute = false,
             CreateNoWindow = true,
-            WorkingDirectory = settings.Folder,
+            WorkingDirectory = project.Folder,
         };
         foreach (var arg in args)
             psi.ArgumentList.Add(arg);

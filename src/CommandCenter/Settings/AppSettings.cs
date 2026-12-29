@@ -194,12 +194,54 @@ public sealed class EnchNotesSettings
 }
 
 /// <summary>
-/// Starts Claude Code background agents for GitHub issues with the ready label: <c>claude --bg "&lt;StartPrompt&gt;"</c>
-/// in <see cref="Folder"/>. Off until you switch it on in the window.
+/// Starts Claude Code background agents for GitHub issues with the ready label, in one or more projects.
+/// The limits count the agents of all projects together. Off until you switch it on in the window.
 /// </summary>
 public sealed class AgentQueueSettings
 {
     public bool Enabled { get; set; }
+
+    /// <summary>Agents that work at the same time.</summary>
+    public int MaxWorking { get; set; } = 1;
+
+    /// <summary>Agents that work or wait for you. At this number no new one starts.</summary>
+    public int MaxOpen { get; set; } = 3;
+
+    public List<AgentProjectSettings> Projects { get; set; } = [];
+
+    // Settings of older versions, which knew one project. Read, moved to Projects, and not written again.
+    public string? Repo { get; set; }
+    public string? Folder { get; set; }
+    public string? StartPrompt { get; set; }
+    public string? ReadyLabel { get; set; }
+    public string? PermissionMode { get; set; }
+
+    /// <summary>Turns the settings of an older version into the first project.</summary>
+    public void MoveOldSettings()
+    {
+        Projects ??= [];
+        Projects.RemoveAll(p => p is null);
+        if (!string.IsNullOrWhiteSpace(Repo) &&
+            !Projects.Any(p => string.Equals(p.Repo, Repo, StringComparison.OrdinalIgnoreCase)))
+        {
+            Projects.Insert(0, new AgentProjectSettings
+            {
+                Repo = Repo,
+                Folder = Folder ?? "",
+                StartPrompt = StartPrompt ?? "/worktree #{issue}", // what older versions sent
+                ReadyLabel = ReadyLabel ?? "agent ready",
+                PermissionMode = PermissionMode ?? "auto",
+            });
+        }
+        Repo = Folder = StartPrompt = ReadyLabel = PermissionMode = null;
+    }
+}
+
+/// <summary>One repository of the agent queue. An agent starts as <c>claude --bg "&lt;StartPrompt&gt;"</c> in <see cref="Folder"/>.</summary>
+public sealed class AgentProjectSettings
+{
+    /// <summary>False: no new agents for this project. The app sets it when a start goes wrong.</summary>
+    public bool Enabled { get; set; } = true;
 
     /// <summary>GitHub repository, e.g. "me/my-app".</summary>
     public string Repo { get; set; } = "";
@@ -208,20 +250,14 @@ public sealed class AgentQueueSettings
     public string Folder { get; set; } = "";
 
     /// <summary>First message of the agent. {issue} is the issue number.</summary>
-    public string StartPrompt { get; set; } = "/worktree #{issue}";
-
-    [JsonIgnore]
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(Repo) && !string.IsNullOrWhiteSpace(Folder);
+    public string StartPrompt { get; set; } = "/issue-agent:work #{issue}";
 
     public string ReadyLabel { get; set; } = "agent ready";
-
-    /// <summary>Agents that work at the same time.</summary>
-    public int MaxWorking { get; set; } = 1;
-
-    /// <summary>Agents that work or wait for you. At this number no new one starts.</summary>
-    public int MaxOpen { get; set; } = 3;
-
     public string PermissionMode { get; set; } = "auto";
+
+    /// <summary>The repository name without its owner.</summary>
+    [JsonIgnore]
+    public string Name => Repo[(Repo.LastIndexOf('/') + 1)..];
 }
 
 public sealed class HotkeyBinding
