@@ -44,6 +44,9 @@ public sealed class AgentQueueService : IDisposable
     /// <summary>Raised on the UI thread after each read.</summary>
     public event Action? Changed;
 
+    /// <summary>Raised right before an agent starts: repo and issue.</summary>
+    public event Action<string, int>? Starting;
+
     public void Start() => _ = LoopAsync();
 
     /// <summary>The window was shown or hidden.</summary>
@@ -243,6 +246,7 @@ public sealed class AgentQueueService : IDisposable
 
         try
         {
+            Starting?.Invoke(project.Repo, next.Issue);
             await _commands.StartAsync(project, next.Issue, _cts.Token);
             State(project).Starting[next.Issue] = now;
             _log.Success($"Agents: started {project.Name} #{next.Issue} {next.Title}");

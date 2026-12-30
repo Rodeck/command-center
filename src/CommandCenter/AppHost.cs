@@ -41,6 +41,13 @@ public sealed class AppHost : IDisposable
             Log.Error($"Agents: {repo} switched off: {reason}.");
         });
 
+        var folder = Path.GetDirectoryName(Store.FilePath)!;
+        AutoMerge = new AutoMergeService(Log, () => Settings.AgentQueue, new AutoMergeOutside(), Path.Combine(folder, "agents"),
+            AutoMergeService.DefaultAgentFolder,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CommandCenter", "checks"));
+        AgentQueue.Starting += AutoMerge.Starting;
+        AgentQueue.Changed += () => _ = AutoMerge.LookAsync(AgentQueue.Items);
+
         _hotkeys.Pressed += id => _ = RunActionAsync(id);
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
     }
@@ -55,6 +62,7 @@ public sealed class AppHost : IDisposable
     public EnchNotesAuth EnchAuth { get; }
     public EnchTasksService Tasks { get; }
     public AgentQueueService AgentQueue { get; }
+    public AutoMergeService AutoMerge { get; }
     public AppSettings Settings { get; private set; } = AppSettings.CreateDefault();
 
     public IReadOnlyList<AppAction> Actions { get; private set; } = [];
@@ -258,6 +266,7 @@ public sealed class AppHost : IDisposable
         Stats.Dispose();
         Tasks.Dispose();
         AgentQueue.Dispose();
+        AutoMerge.Dispose();
         _hotkeys.Dispose();
     }
 }

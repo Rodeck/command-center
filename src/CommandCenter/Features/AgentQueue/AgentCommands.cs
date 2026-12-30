@@ -1,7 +1,5 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Text;
 using System.Text.RegularExpressions;
 using CommandCenter.Settings;
 
@@ -56,7 +54,7 @@ public sealed partial class AgentCommands : IAgentCommands
         Process.Start(new ProcessStartInfo($"https://github.com/{project.Repo}/issues/{issue}") { UseShellExecute = true })?.Dispose();
 
     /// <summary>claude.exe from PATH, or from its default install folder (a tray app can have an old PATH).</summary>
-    private static string FindClaude()
+    internal static string FindClaude()
     {
         var home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin");
         return (Environment.GetEnvironmentVariable("PATH") ?? "")
@@ -69,69 +67,9 @@ public sealed partial class AgentCommands : IAgentCommands
     private static async Task<string> RunAsync(AgentProjectSettings project, string file, IEnumerable<string> args,
         CancellationToken ct, bool readOutput = true)
     {
-        if (!Directory.Exists(project.Folder))
-            throw new InvalidOperationException($"folder {project.Folder} not found");
-
-        var psi = new ProcessStartInfo(file)
-        {
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WorkingDirectory = project.Folder,
-        };
-        foreach (var arg in args)
-            psi.ArgumentList.Add(arg);
-        // The agents must use the Claude subscription, and must not think they run inside another Claude session.
-        foreach (var key in psi.Environment.Keys.Where(k =>
-                     k.Equals("ANTHROPIC_API_KEY", StringComparison.OrdinalIgnoreCase) ||
-                     k.Equals("CLAUDECODE", StringComparison.OrdinalIgnoreCase) ||
-                     k.StartsWith("CLAUDE_CODE_", StringComparison.OrdinalIgnoreCase)).ToList())
-            psi.Environment.Remove(key);
-
-        var name = Path.GetFileNameWithoutExtension(file);
-        Process process;
-        try
-        {
-            process = Process.Start(psi) ?? throw new InvalidOperationException($"{name} did not start");
-        }
-        catch (Win32Exception ex)
-        {
-            throw new InvalidOperationException($"{name} did not start: {ex.Message}");
-        }
-
-        using (process)
-        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
-        {
-            timeout.CancelAfter(Timeout);
-            process.StandardInput.Close();
-            try
-            {
-                var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
-                var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
-                await process.WaitForExitAsync(timeout.Token);
-                if (process.ExitCode != 0)
-                {
-                    await Task.WhenAny(stderr, Task.Delay(TimeSpan.FromSeconds(2), ct));
-                    throw new InvalidOperationException(
-                        $"{name} exit {process.ExitCode}: {FirstLine(stderr.IsCompletedSuccessfully ? stderr.Result : "")}");
-                }
-                // "claude --bg" can leave its background service behind with the output still open, so reading
-                // to the end could wait forever.
-                return readOutput ? await stdout : "";
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                if (!process.HasExited)
-                    process.Kill(); // not the tree: claude's background service may be a child
-                throw new TimeoutException($"{name} took longer than {Timeout.TotalSeconds:0} s");
-            }
-        }
+        var result = await ProcessRunner.RunAsync(project.Folder, file, args, Timeout, ct, readOutput: readOutput);
+        return result.ExitCode == 0
+            ? result.Output
+            : throw new InvalidOperationException($"{System.IO.Path.GetFileNameWithoutExtension(file)} exit {result.ExitCode}: {result.FirstError}");
     }
-
-    private static string FirstLine(string text) =>
-        text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "no message";
 }

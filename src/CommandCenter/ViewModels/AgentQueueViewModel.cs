@@ -7,7 +7,7 @@ using CommandCenter.Settings;
 
 namespace CommandCenter.ViewModels;
 
-public sealed class AgentRow(AgentItem item, ICommand attach, ICommand openIssue)
+public sealed class AgentRow(AgentItem item, ICommand attach, ICommand openIssue, string? merge = null, ICommand? toggleMerge = null)
 {
     public string Number { get; } = $"#{item.Issue}";
     public string Title { get; } = item.Title ?? "";
@@ -19,6 +19,12 @@ public sealed class AgentRow(AgentItem item, ICommand attach, ICommand openIssue
     public bool CanAttach { get; } = !string.IsNullOrEmpty(item.SessionId);
     public ICommand Attach { get; } = attach;
     public ICommand OpenIssue { get; } = openIssue;
+
+    /// <summary>What auto-merge says about the issue, or null when you did not allow it.</summary>
+    public string? Merge { get; } = merge;
+    public ICommand? ToggleMerge { get; } = toggleMerge;
+    public bool CanToggleMerge { get; } = toggleMerge != null && item.State is AgentState.Queued or AgentState.Working or AgentState.NeedsYou;
+    public string ToggleMergeText { get; } = merge == null ? "Allow merge" : "Ask me";
 }
 
 /// <summary>One project: its switch, and the GitHub label that puts an issue in the queue. A click copies the label.</summary>
@@ -84,6 +90,11 @@ public sealed class AgentQueueViewModel : ObservableObject
         Refresh = new RelayCommand(_host.AgentQueue.Refresh);
 
         _host.AgentQueue.Changed += Load;
+        _host.AutoMerge.Changed += () =>
+        {
+            _shown = []; // the rows also show the merge state
+            Load();
+        };
         _host.AgentQueueSettingsChanged += RaiseSettings;
         _host.Reloaded += RaiseSettings;
         RaiseSettings();
@@ -135,7 +146,7 @@ public sealed class AgentQueueViewModel : ObservableObject
     private void Load()
     {
         var items = _host.AgentQueue.Items;
-        if (!_shown.SequenceEqual(items))
+        if (_shown.Count == 0 || !_shown.SequenceEqual(items))
         {
             _shown = items;
             Rows.Clear();
@@ -143,7 +154,9 @@ public sealed class AgentQueueViewModel : ObservableObject
             {
                 Rows.Add(new AgentRow(item,
                     new RelayCommand(() => _host.AgentQueue.Attach(item)),
-                    new RelayCommand(() => _host.AgentQueue.OpenIssue(item))));
+                    new RelayCommand(() => _host.AgentQueue.OpenIssue(item)),
+                    _host.AutoMerge.Describe(item.Repo, item.Issue),
+                    new RelayCommand(() => ToggleMerge(item))));
             }
         }
         Raise(nameof(Summary));
@@ -151,11 +164,29 @@ public sealed class AgentQueueViewModel : ObservableObject
         Raise(nameof(Error));
     }
 
+    private void ToggleMerge(AgentItem item)
+    {
+        if (_host.AutoMerge.Permit(item.Repo, item.Issue) != null)
+            _host.AutoMerge.Disallow(item.Repo, item.Issue);
+        else
+            _ = _host.AutoMerge.AllowAsync(item.Repo, item.Issue); // reports problems in ACTIVITY
+    }
+
+    /// <summary>The switch for merges without you.</summary>
+    public bool AutoMerge
+    {
+        get => _host.Settings.AgentQueue.AutoMerge;
+        set => _host.UpdateAgentQueue(s => s.AutoMerge = value, value
+            ? "Auto-merge is on: allowed issues are merged when every check passes."
+            : "Auto-merge is off: it only says what it would merge.");
+    }
+
     private void RaiseSettings()
     {
         Raise(nameof(Enabled));
         Raise(nameof(MaxWorking));
         Raise(nameof(MaxOpen));
+        Raise(nameof(AutoMerge));
 
         var projects = _host.Settings.AgentQueue.Projects;
         if (!Projects.Select(p => p.Settings).SequenceEqual(projects))

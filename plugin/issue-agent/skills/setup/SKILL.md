@@ -21,7 +21,10 @@ Run in the main folder of the repository. Safe to run again: it changes only wha
 7. **Create the labels** that are missing (`gh label list`): `agent ready`, `in progress`, `input needed`.
 8. **Plugin for everyone**: `.claude/settings.json` has no `issue-agent@command-center` → suggest
    `claude plugin install issue-agent@command-center --scope project`.
-9. **Finish** with:
+9. **Auto-merge, only if the owner wants it**: Command Center can merge small issues without them. Suggest `.claude/auto-merge.json` from
+   `${CLAUDE_PLUGIN_ROOT}/examples/auto-merge.json`. Put every place in `riskyPaths` / `riskyCode` where a bug costs money, data, access or trust, and go through the
+   list with the owner. A project without automated tests should not use it.
+10. **Finish** with:
    - the files to commit. They must be on the main branch before the first agent starts: a new worktree has only committed files. Commit and push only
      after a yes.
    - the block for Command Center, filled in. It goes into `agentQueue.projects` in `%APPDATA%\CommandCenter\settings.json`; then press Reload:

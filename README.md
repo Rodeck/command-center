@@ -88,7 +88,8 @@ The AGENTS section starts Claude Code background agents for the issues of one or
 - **Parallel**: how many agents work at the same time. **Open at most**: working + waiting for you; at this number no new
   agent starts. Both count all projects together. Lower numbers never stop a running agent, and neither does switching the queue off.
 - Each project has its own switch. Off: no new agents there; its running agents go on and still count.
-- **Open** opens the session in a terminal, where you answer and approve. The app never answers, approves or merges.
+- **Open** opens the session in a terminal, where you answer and approve. The app never answers or approves, and merges only with
+  [auto-merge](#auto-merge-small-issues-without-you).
 
 | Row | Meaning |
 |---|---|
@@ -122,13 +123,39 @@ Each project can also have `enabled` (true), `startPrompt` (`/issue-agent:work #
 `readyLabel` (`agent ready`) and `permissionMode` (`auto`). The folders must not be inside each other.
 Settings of older versions, with `repo` and `folder` directly in `agentQueue`, become the first project.
 
+### Auto-merge: small issues without you
+
+**Off at first.** The app can merge a small, clear issue without your approval, e.g. at night. A program decides, not the agent.
+
+1. The project has a gate file `.claude/auto-merge.json` on its main branch ([example](plugin/issue-agent/examples/auto-merge.json)): size limits, risky places, checks.
+2. Press **Allow merge** in the issue's row. The app checks at once if the issue is clear enough (`Size: S`, a `Files:` line, acceptance criteria, nothing that
+   needs your decision) and says in ACTIVITY what is missing. If the issue text changes later, the permission is void.
+3. The agent works as always. When it asks for approval, the app builds **one commit** from its files on top of the newest main branch and checks exactly that commit in a
+   folder of its own (`%LOCALAPPDATA%\CommandCenter\checks`):
+   - size, only files the issue names, no risky place, no risky code (whole files are searched), no removed or skipped test;
+   - the project's checks, run by the app, not by the agent;
+   - a separate reviewer without write access, started by the app;
+   - what the agent reported: tester result, no open problem.
+4. All good and the switch **Merge allowed issues when every check passes** is on: the app pushes that commit (never with force), closes the issue, stops the agent and
+   removes its worktree. Anything else, also an error or a doubt: it asks you, with the reasons in the row and as a comment on the issue.
+
+**Start with the switch off**: the app then says "would merge", and you see if you agree. An old "would merge" is not merged when you switch it on; take the permission back and
+give it again for a new check. `"maxMergesPerDay": 10` in `agentQueue` limits all projects together. Each merge is one commit, so `git revert` undoes it.
+History: `%APPDATA%\CommandCenter\agents\auto-merge.jsonl`.
+
+What it cannot do:
+
+- The agent runs as your Windows user. The plugin's hook stops its pushes while the app is in charge, which prevents mistakes, but it is not a wall.
+- The tester's result comes from the agent. Risky places and the checks do not depend on it.
+- It does not know if a change is a good idea. Never connect the main branch to an automatic release if you use this.
+
 ### The agent itself: `issue-agent` plugin
 
 The app only starts agents. What an agent does is in the Claude Code plugin [`plugin/issue-agent`](plugin/issue-agent/skills/work/SKILL.md):
 
 1. reads the issue, works in its own git worktree, asks its questions first;
 2. builds, runs the project's checks, and has a `tester` and a `reviewer` agent look at the result;
-3. asks you once for approval. Nothing is published before your yes.
+3. asks you once for approval. The agent publishes nothing before your yes.
 
 Everything special about your project is in one file, `.claude/issue-agent.md` in your repository: checks, how to run and test the app, what is risky,
 how to publish. Start from [the example](plugin/issue-agent/examples/issue-agent.md).

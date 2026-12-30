@@ -47,6 +47,10 @@
                     <TextBlock Text="{Binding Summary}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,0,8" />
                 </WrapPanel>
 
+                <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding AutoMerge}" Margin="16,0,16,12" HorizontalAlignment="Left"
+                          Content="Merge allowed issues when every check passes"
+                          ToolTip="Off: the check only says what it would merge. Allow an issue with the button in its row" />
+
                 <!-- Projects: switch, and the label that puts an issue in the queue -->
                 <ItemsControl ItemsSource="{Binding Projects}" Margin="16,0,16,8">
                     <ItemsControl.ItemTemplate>
@@ -71,11 +75,14 @@
                         <DataTemplate>
                             <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,9">
                                 <DockPanel>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource ButtonBase}" Content="Issue" Margin="8,0,0,0"
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource ButtonBase}" Content="Issue" VerticalAlignment="Center" Margin="8,0,0,0"
                                             Command="{Binding OpenIssue}" ToolTip="Open the issue on GitHub" />
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="Open" Margin="12,0,0,0"
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="Open" VerticalAlignment="Center" Margin="12,0,0,0"
                                             Command="{Binding Attach}" ToolTip="Open the session in a terminal: answer, approve, look"
                                             Visibility="{Binding CanAttach, Converter={StaticResource VisibleWhen}}" />
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource ButtonBase}" Content="{Binding ToggleMergeText}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                            Command="{Binding ToggleMerge}" Visibility="{Binding CanToggleMerge, Converter={StaticResource VisibleWhen}}"
+                                            ToolTip="Allow merge: a small, clear issue can be merged without your approval" />
                                     <Ellipse Width="9" Height="9" Margin="0,0,12,0" VerticalAlignment="Center"
                                              Fill="{Binding State, Converter={StaticResource StateBrush}}" />
                                     <TextBlock Text="{Binding Number}" FontFamily="{StaticResource MonoFont}" Width="48" VerticalAlignment="Center"
@@ -85,6 +92,8 @@
                                                    Visibility="{Binding Title, Converter={StaticResource VisibleWhen}}" />
                                         <TextBlock Text="{Binding Detail}" FontSize="12" TextTrimming="CharacterEllipsis"
                                                    Foreground="{Binding State, Converter={StaticResource StateBrush}}" />
+                                        <TextBlock Text="{Binding Merge}" FontSize="12" TextWrapping="Wrap" Style="{StaticResource Muted}"
+                                                   Visibility="{Binding Merge, Converter={StaticResource VisibleWhen}}" />
                                     </StackPanel>
                                 </DockPanel>
                             </Border>

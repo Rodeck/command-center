@@ -207,6 +207,14 @@ public sealed class AgentQueueSettings
     /// <summary>Agents that work or wait for you. At this number no new one starts.</summary>
     public int MaxOpen { get; set; } = 3;
 
+    /// <summary>
+    /// Merge issues you allowed, when every check passes. Off: only say what would be merged.
+    /// </summary>
+    public bool AutoMerge { get; set; }
+
+    /// <summary>Merges without you in 24 hours, all projects together.</summary>
+    public int MaxMergesPerDay { get; set; } = 10;
+
     public List<AgentProjectSettings> Projects { get; set; } = [];
 
     // Settings of older versions, which knew one project. Read, moved to Projects, and not written again.

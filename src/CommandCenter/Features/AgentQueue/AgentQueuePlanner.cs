@@ -30,6 +30,9 @@ public static partial class AgentQueuePlanner
     public const string InProgressLabel = "in progress";
     public const string InputNeededLabel = "input needed";
 
+    /// <summary>Detail of an agent that ended its turn with a question to you.</summary>
+    public const string WaitsForAnswer = "question or approval";
+
     private const int MaxEndedShown = 5;
 
     [GeneratedRegex(@"^issue-(\d{1,6})$", RegexOptions.IgnoreCase)]
@@ -104,7 +107,7 @@ public static partial class AgentQueuePlanner
             case "done" when openIssue == null:
                 return (AgentState.Finished, "finished, issue closed");
             case "done" when openIssue.Has(InputNeededLabel):
-                return (AgentState.NeedsYou, "question or approval");
+                return (AgentState.NeedsYou, WaitsForAnswer);
             case "done" when openIssue.Has(InProgressLabel):
                 return (AgentState.NeedsYou, "ended its turn, issue still in progress");
             case "done":

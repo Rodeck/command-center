@@ -1,0 +1,17 @@
+{
+  "maxFiles": 10,
+  "maxLines": 150,
+  "notCounted": ["tests/", "docs/", "**/*.md"],
+  "alwaysAllowed": ["tests/", "docs/"],
+  "riskyPaths": ["**/migrations/", "package*.json", "**/auth/", "**/payments/", "scripts/", "deploy/", "CLAUDE.md"],
+  "riskyCode": [
+    { "paths": ["src/server/"], "pattern": "\\b(INSERT|UPDATE|DELETE)\\b", "why": "writes to the database" }
+  ],
+  "bugOnly": ["**/*.css"],
+  "tests": ["tests/"],
+  "setup": ["npm ci"],
+  "lockFiles": ["package-lock.json"],
+  "checks": { "tests": "npm test", "lint": "npm run lint", "build": "npm run build" },
+  "checkMinutes": 15,
+  "cleanup": []
+}
