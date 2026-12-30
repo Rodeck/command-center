@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json;
 using CommandCenter.Core;
 using CommandCenter.Settings;
@@ -213,7 +214,8 @@ public sealed class AgentQueueService : IDisposable
         Items = AgentQueuePlanner.BuildItems(_settings().Projects
             .Where(p => _states.ContainsKey(p.Repo))
             .DistinctBy(p => p.Repo, StringComparer.OrdinalIgnoreCase)
-            .Select(p => new ProjectWork(p.Repo, State(p).Sessions, State(p).Issues, p.ReadyLabel, CanStart(p.Repo)))
+            .Select(p => new ProjectWork(p.Repo, State(p).Sessions, State(p).Issues, p.ReadyLabel, CanStart(p.Repo),
+                File.Exists(Path.Combine(p.Folder, GateFile.RepoPath))))
             .ToList());
         Changed?.Invoke();
     }

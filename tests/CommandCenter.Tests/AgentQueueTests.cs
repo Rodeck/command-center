@@ -2,6 +2,7 @@ using System.IO;
 using CommandCenter.Core;
 using CommandCenter.Features.AgentQueue;
 using CommandCenter.Settings;
+using CommandCenter.ViewModels;
 
 namespace CommandCenter.Tests;
 
@@ -21,6 +22,28 @@ public class AgentQueueTests : IDisposable
 
     private static AgentSession Session(int issue, string state, string? status = null, string? waitingFor = null) =>
         new($"id{issue}", issue, state, status, waitingFor, Now.AddMinutes(-issue));
+
+    [Theory]
+    [InlineData("Size: M\nFiles: src/a.ts\n- [ ] Works", true, false, "size M", false)]
+    [InlineData("Size: S\nFiles: src/a.ts\n- [ ] Works", true, false, null, true)]
+    [InlineData("Size: M\nFiles: src/a.ts\n- [ ] Works", false, false, null, true)] // the project has no gate file
+    [InlineData("Size: M\nFiles: src/a.ts\n- [ ] Works", true, true, "allowed", true)] // allowed before the text changed: can be taken back
+    public void A_row_says_upfront_that_auto_merge_is_not_possible(string body, bool usesMerge, bool allowed, string? text, bool button)
+    {
+        var issues = new[] { Issue(1, "ready") with { Body = body }, Issue(2, "in progress") with { Body = body } };
+        var items = AgentQueuePlanner.BuildItems([new ProjectWork("me/app", [Session(2, "working")], issues, "ready", UsesMerge: usesMerge)]);
+
+        Assert.Equal([AgentState.Working, AgentState.Queued], items.Select(i => i.State));
+        var none = new RelayCommand(() => { });
+        foreach (var row in items.Select(i => new AgentRow(i, none, none, allowed ? "auto-merge: allowed" : null, none, allowed)))
+        {
+            Assert.Equal(button, row.CanToggleMerge);
+            if (text == null)
+                Assert.Null(row.Merge);
+            else
+                Assert.Contains(text, row.Merge);
+        }
+    }
 
     [Fact]
     public void Reads_only_background_sessions_of_issues_newest_first()

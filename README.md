@@ -128,7 +128,7 @@ Settings of older versions, with `repo` and `folder` directly in `agentQueue`, b
 **Off at first.** The app can merge a small, clear issue without your approval, e.g. at night. A program decides, not the agent.
 
 1. The project has a gate file `.claude/auto-merge.json` on its main branch ([example](plugin/issue-agent/examples/auto-merge.json)): size limits, risky places, checks.
-2. Press **Allow merge** in the issue's row. The app checks at once if the issue is clear enough (`Size: S`, a `Files:` line, acceptance criteria, nothing that
+2. Press **Allow merge** in the issue's row. An issue that can never merge as it is written now, e.g. size M, has no button and shows the reason. The app checks at once if the issue is clear enough (`Size: S`, a `Files:` line, acceptance criteria, nothing that
    needs your decision) and says in ACTIVITY what is missing. If the issue text changes later, the permission is void.
 3. The agent works as always. When it asks for approval, the app builds **one commit** from its files on top of the newest main branch and checks exactly that commit in a
    folder of its own (`%LOCALAPPDATA%\CommandCenter\checks`):

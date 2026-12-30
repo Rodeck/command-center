@@ -293,6 +293,7 @@ public class AutoMergeServiceTests4 : AutoMergeServiceTests
     {
         _outside.Issue = _outside.Issue with { Body = "do something" };
         Assert.False(await _service.AllowAsync(Repo, 12));
+        Assert.Contains("refused at", _service.Describe(Repo, 12));
         Assert.Null(_service.Permit(Repo, 12));
     }
 

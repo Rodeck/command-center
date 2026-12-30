@@ -9,7 +9,7 @@ namespace CommandCenter.Features.AgentQueue;
 public enum AgentState { NeedsYou, Failed, Working, Queued, Stopped, Finished }
 
 /// <summary>An open GitHub issue.</summary>
-public sealed record QueueIssue(int Number, string Title, IReadOnlyList<string> Labels, DateTime CreatedAt)
+public sealed record QueueIssue(int Number, string Title, IReadOnlyList<string> Labels, DateTime CreatedAt, string? Body = null)
 {
     public bool Has(string label) => Labels.Contains(label, StringComparer.OrdinalIgnoreCase);
 }
@@ -19,10 +19,12 @@ public sealed record AgentSession(string Id, int Issue, string? State, string? S
 
 /// <summary>What was read for one project. CanStart is false when no new agent may start there.</summary>
 public sealed record ProjectWork(
-    string Repo, IReadOnlyList<AgentSession> Sessions, IReadOnlyList<QueueIssue> OpenIssues, string ReadyLabel, bool CanStart = true);
+    string Repo, IReadOnlyList<AgentSession> Sessions, IReadOnlyList<QueueIssue> OpenIssues, string ReadyLabel, bool CanStart = true, bool UsesMerge = false);
 
 /// <summary>One row in the window. SessionId is null while the issue waits in the queue. An issue number is only unique with its Repo.</summary>
-public sealed record AgentItem(string Repo, int Issue, string? Title, AgentState State, string Detail, string? SessionId, DateTime? StartedAt);
+/// <param name="NoMerge">Why auto-merge can never take this issue as it is written now, or null.</param>
+public sealed record AgentItem(string Repo, int Issue, string? Title, AgentState State, string Detail, string? SessionId, DateTime? StartedAt,
+    string? NoMerge = null);
 
 /// <summary>Rules of the agent queue. No I/O, so it can be tested.</summary>
 public static partial class AgentQueuePlanner
@@ -74,7 +76,7 @@ public static partial class AgentQueuePlanner
         return sessions.GroupBy(s => s.Issue).Select(g => g.MaxBy(s => s.StartedAt)!).ToList();
     }
 
-    /// <summary>Reads <c>gh issue list --json number,title,labels,createdAt</c>.</summary>
+    /// <summary>Reads <c>gh issue list --json number,title,labels,createdAt,body</c>.</summary>
     public static IReadOnlyList<QueueIssue> ParseIssues(string json)
     {
         using var doc = JsonDocument.Parse(json);
@@ -83,7 +85,8 @@ public static partial class AgentQueuePlanner
                 e.GetProperty("number").GetInt32(),
                 Text(e, "title") ?? "",
                 e.GetProperty("labels").EnumerateArray().Select(l => Text(l, "name") ?? "").ToList(),
-                e.GetProperty("createdAt").GetDateTime().ToUniversalTime()))
+                e.GetProperty("createdAt").GetDateTime().ToUniversalTime(),
+                Text(e, "body")))
             .ToList();
     }
 
@@ -135,7 +138,7 @@ public static partial class AgentQueuePlanner
             {
                 var issue = byNumber.GetValueOrDefault(s.Issue);
                 var (state, detail) = Describe(s, issue);
-                return new AgentItem(p.Repo, s.Issue, issue?.Title, state, detail, s.Id, s.StartedAt);
+                return new AgentItem(p.Repo, s.Issue, issue?.Title, state, detail, s.Id, s.StartedAt, NoMerge(p, issue));
             });
         }).ToList();
 
@@ -160,7 +163,8 @@ public static partial class AgentQueuePlanner
             .Where(i => !queuedKeys.Contains((i.Repo, i.Issue)))
             .OrderBy(i => i.State).ThenBy(i => i.StartedAt)
             .Concat(queued.Select((q, n) => new AgentItem(q.Project.Repo, q.Issue.Number, q.Issue.Title, AgentState.Queued,
-                q.Project.CanStart ? $"in the queue, {n + 1}." : "waits, its project does not start agents now", null, null)))
+                q.Project.CanStart ? $"in the queue, {n + 1}." : "waits, its project does not start agents now", null, null,
+                NoMerge(q.Project, q.Issue))))
             .Concat(ended)
             .ToList();
     }
@@ -198,6 +202,15 @@ public static partial class AgentQueuePlanner
         !string.IsNullOrWhiteSpace(parent) && Slashed(folder).StartsWith(Slashed(parent), StringComparison.OrdinalIgnoreCase);
 
     private static string Slashed(string folder) => folder.Trim().Replace('/', '\\').TrimEnd('\\') + '\\';
+
+    /// <summary>The same check as when you allow the merge, on the text of the last read.</summary>
+    private static string? NoMerge(ProjectWork project, QueueIssue? issue)
+    {
+        if (!project.UsesMerge || issue?.Body is not { } body)
+            return null;
+        var reasons = AutoMergeRules.CheckIssue(new IssueText(issue.Number, issue.Title, body, true, issue.Labels));
+        return reasons.Count == 0 ? null : string.Join("; ", reasons);
+    }
 
     private static bool IsOpen(AgentState state) => state is AgentState.Working or AgentState.NeedsYou;
 

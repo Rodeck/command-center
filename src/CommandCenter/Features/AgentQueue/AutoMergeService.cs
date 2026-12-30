@@ -41,6 +41,7 @@ public sealed class AutoMergeService : IDisposable
     private readonly string _checkFolder;
     private readonly CancellationTokenSource _cts = new();
     private readonly Dictionary<(string Repo, int Issue), MergePermit> _permits = [];
+    private readonly Dictionary<(string Repo, int Issue), string> _refused = [];
     private (string Repo, int Issue)? _busy;
 
     /// <param name="stateFolder">Permissions and logs.</param>
@@ -64,7 +65,7 @@ public sealed class AutoMergeService : IDisposable
     public string? Describe(string repo, int issue)
     {
         if (Permit(repo, issue) is not { } permit)
-            return null;
+            return _refused.GetValueOrDefault(Key(repo, issue));
         if (_busy == Key(repo, issue))
             return "auto-merge: checking now";
         return permit.Verdict switch
@@ -90,12 +91,14 @@ public sealed class AutoMergeService : IDisposable
             if (reasons.Count > 0)
             {
                 _log.Warning($"Auto-merge not allowed for {project.Name} #{issue}: {string.Join("; ", reasons)}.");
+                Refuse(repo, issue, string.Join("; ", reasons));
                 return false;
             }
             var permit = new MergePermit { Repo = repo, Issue = issue, Title = text.Title, Body = text.Body, AllowedAt = DateTime.UtcNow };
             Save(permit);
             Hold(repo, issue, true);
             _permits[Key(repo, issue)] = permit;
+            _refused.Remove(Key(repo, issue));
             _log.Info($"Auto-merge allowed for {project.Name} #{issue} {text.Title}");
             Changed?.Invoke();
             return true;
@@ -103,8 +106,16 @@ public sealed class AutoMergeService : IDisposable
         catch (Exception ex) when (IsProblem(ex))
         {
             _log.Error($"Auto-merge for #{issue}: {ex.Message}");
+            Refuse(repo, issue, ex.Message);
             return false;
         }
+    }
+
+    /// <summary>Shown in the issue's row until you try again.</summary>
+    private void Refuse(string repo, int issue, string reason)
+    {
+        _refused[Key(repo, issue)] = $"auto-merge: refused at {DateTime.Now:HH:mm}, {reason}";
+        Changed?.Invoke();
     }
 
     public void Disallow(string repo, int issue)

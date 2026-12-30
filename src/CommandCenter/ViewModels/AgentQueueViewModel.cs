@@ -7,7 +7,7 @@ using CommandCenter.Settings;
 
 namespace CommandCenter.ViewModels;
 
-public sealed class AgentRow(AgentItem item, ICommand attach, ICommand openIssue, string? merge = null, ICommand? toggleMerge = null)
+public sealed class AgentRow(AgentItem item, ICommand attach, ICommand openIssue, string? merge = null, ICommand? toggleMerge = null, bool allowed = false)
 {
     public string Number { get; } = $"#{item.Issue}";
     public string Title { get; } = item.Title ?? "";
@@ -20,11 +20,14 @@ public sealed class AgentRow(AgentItem item, ICommand attach, ICommand openIssue
     public ICommand Attach { get; } = attach;
     public ICommand OpenIssue { get; } = openIssue;
 
-    /// <summary>What auto-merge says about the issue, or null when you did not allow it.</summary>
-    public string? Merge { get; } = merge;
+    private readonly bool _active = item.State is AgentState.Queued or AgentState.Working or AgentState.NeedsYou;
+
+    /// <summary>What auto-merge says about the issue: its state, or why it is not possible. Null = you can allow it.</summary>
+    public string? Merge => !allowed && _active && item.NoMerge is { } reason ? $"auto-merge: not possible, {reason}" : merge;
     public ICommand? ToggleMerge { get; } = toggleMerge;
-    public bool CanToggleMerge { get; } = toggleMerge != null && item.State is AgentState.Queued or AgentState.Working or AgentState.NeedsYou;
-    public string ToggleMergeText { get; } = merge == null ? "Allow merge" : "Ask me";
+    public bool CanToggleMerge { get; } = toggleMerge != null && item.State is AgentState.Queued or AgentState.Working or AgentState.NeedsYou
+        && (allowed || item.NoMerge == null);
+    public string ToggleMergeText { get; } = allowed ? "Ask me" : "Allow merge";
 }
 
 /// <summary>One project: its switch, and the GitHub label that puts an issue in the queue. A click copies the label.</summary>
@@ -156,7 +159,8 @@ public sealed class AgentQueueViewModel : ObservableObject
                     new RelayCommand(() => _host.AgentQueue.Attach(item)),
                     new RelayCommand(() => _host.AgentQueue.OpenIssue(item)),
                     _host.AutoMerge.Describe(item.Repo, item.Issue),
-                    new RelayCommand(() => ToggleMerge(item))));
+                    new RelayCommand(() => ToggleMerge(item)),
+                    _host.AutoMerge.Permit(item.Repo, item.Issue) != null));
             }
         }
         Raise(nameof(Summary));

@@ -29,7 +29,7 @@ public sealed partial class AgentCommands : IAgentCommands
 
     public Task<string> ListIssuesAsync(AgentProjectSettings project, CancellationToken ct) =>
         RunAsync(project, "gh", ["issue", "list", "-R", project.Repo, "--state", "open", "--limit", "500",
-            "--json", "number,title,labels,createdAt"], ct);
+            "--json", "number,title,labels,createdAt,body"], ct);
 
     public Task SetLabelsAsync(AgentProjectSettings project, int issue, string add, string remove, CancellationToken ct) =>
         RunAsync(project, "gh", ["issue", "edit", $"{issue}", "-R", project.Repo, "--add-label", add, "--remove-label", remove], ct);
